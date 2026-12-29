@@ -314,6 +314,7 @@
     const kids = [back, el('h2', {}, t.name), el('p', { class: 'kind' }, [t.label || (t.kind === 'constellation' && t.plain ? 'Constellation' : SG.KIND_LABEL[t.kind]), t.alt].filter(Boolean).join(' · ')), ui.now];
     if (canAim) kids.push(el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: startAim } }, 'Find it with your phone'));
     if (SG.canFind(t)) kids.push((ui.find = el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: () => openFinder(t) } }, 'Find it with the telescope')));
+    kids.push((ui.saw = el('div', { class: 'saw' })));
     if (t.deep) kids.push(...deepParts(t));
 
     if (t.kind !== 'constellation') {
@@ -350,6 +351,7 @@
     ].filter(Boolean);
     if (facts.length) kids.push(el('h3', {}, 'Good to know'), el('dl', { class: 'facts' }, ...facts.flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])));
     box.replaceChildren(...kids.filter(Boolean));
+    drawSaw();
   }
   /** Turns a run of months into "October to February". */
   function span(names) {
@@ -450,7 +452,7 @@
       el('p', { class: 'key' }, el('span', { class: 'spot yes' }, 'You can spot it'), el('span', { class: 'spot near' }, 'Partly visible'), el('span', { class: 'spot no' }, 'Invisible, just point')),
       ...SG.DEEP_GROUPS.flatMap(([k, title]) => {
         const rows = SG.DEEP.filter((t) => t.label === k).map((t) => ({ t, v: SG.visibility(t, n, loc) })).sort((a, b) => !!b.v - !!a.v);
-        return [el('h3', { class: 'group' }, title), el('ul', { class: 'items' }, ...rows.map(({ t, v }) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: () => select(t.id, { jump: true }) } }, glyph(t),
+        return [el('h3', { class: 'group' }, title), el('ul', { class: 'items' }, ...rows.map(({ t, v }) => el('li', {}, el('button', { 'data-t': t.id, class: `item${diary.of(t.id).length ? ' seen' : ''}`, type: 'button', on: { click: () => select(t.id, { jump: true }) } }, glyph(t),
           el('div', {}, el('b', {}, t.name), el('span', {}, words(t, 'tag')), el('span', { class: `spot ${t.spot}` }, spotText(t)), el('span', { class: v ? 'when' : '' }, v ? `Best at ${hm(v.best)}, ${SG.compass(v.az)}` : neverUp(t) ? 'Never rises where you are' : `Not up in the dark ${isTonight() ? 'tonight' : 'that night'}`))))))];
       }));
   }
@@ -534,7 +536,7 @@
       el('p', { class: 'muted' }, 'Weather data by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', style: 'color:inherit' }, 'Open-Meteo.com')));
   }
 
-  const item = (t, line, when) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: () => { select(t.id, { jump: !!when }); } } }, thumb(t), el('div', {}, el('b', {}, t.name), line ? el('span', {}, line) : null, when ? el('span', { class: 'when' }, when) : null)));
+  const item = (t, line, when) => el('li', {}, el('button', { 'data-t': t.id, class: `item${diary.of(t.id).length ? ' seen' : ''}`, type: 'button', on: { click: () => { select(t.id, { jump: !!when }); } } }, thumb(t), el('div', {}, el('b', {}, t.name), line ? el('span', {}, line) : null, when ? el('span', { class: 'when' }, when) : null)));
 
   function moonLine(n) {
     const lit = Math.round(n.moonLit * 100);
@@ -557,7 +559,7 @@
         el('div', { class: 'acts' }, el('button', { class: 'btn main', type: 'button', on: { click: () => { openPlace(); locate(); } } }, 'Use my location'), el('button', { class: 'btn', type: 'button', on: { click: openPlace } }, 'Choose a town'))));
     }
     const darkText = n.darkFrom ? `Dark from ${hm(n.darkFrom)} to ${hm(n.darkTo)}.` : n.sunHigh ? 'The Sun does not set tonight.' : n.sunset ? `The Sun sets at ${hm(n.sunset)}, but it never gets fully dark tonight.` : 'The Sun stays down all day.';
-    kids.push(el('div', { class: 'lead' }, el('h2', {}, isTonight() ? 'Tonight' : longDay(keyDate(n.key))), el('p', {}, `${isTonight() ? `${longDay(keyDate(n.key))}. ` : ''}${darkText} ${moonLine(n)}`), el('p', { id: 'cloudLine', hidden: true })));
+    kids.push(el('div', { class: 'lead' }, el('h2', {}, isTonight() ? 'Tonight' : longDay(keyDate(n.key))), el('p', {}, `${isTonight() ? `${longDay(keyDate(n.key))}. ` : ''}${darkText} ${moonLine(n)}`), el('p', { id: 'cloudLine', hidden: true }), el('button', { class: 'btn diarybtn', type: 'button', on: { click: () => openDiary() } }, el('b', {}, 'Our diary'), el('span', { id: 'diaryCount' }, diaryCount()))));
     const find = el('input', { class: 'find', type: 'search', placeholder: 'Find a star, planet or constellation', 'aria-label': 'Find a star, planet or constellation', autocomplete: 'off' });
     const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Show' }, ...[['all', 'Everything'], ['scope', 'Telescope'], ['eyes', 'Just eyes']].map(([k, l]) => el('button', { type: 'button', 'aria-pressed': S.gear === k, on: { click: () => { S.gear = k; listTonight(); } } }, l)));
     const out = el('div');
@@ -818,7 +820,7 @@
       el('div', { 'aria-live': 'polite' }, el('h3', { tabindex: '-1' }, s.title), el('p', {}, s.text)),
       stars.length ? el('div', { class: 'show' }, ...stars.map((q) => el('button', { class: 'btn', type: 'button', on: { click: () => aimFrom(q) } }, stars.length > 1 ? `Show me ${q.name}` : 'Show me with the phone'))) : '',
       s.hint ? el('p', { class: 'muted' }, s.hint) : '', ...note.map((x) => el('p', { class: 'muted' }, x)),
-      el('div', { class: 'foot' }, G.k ? el('button', { class: 'btn', type: 'button', on: { click: go(-1) } }, 'Back') : '', last ? el('button', { class: 'btn main', type: 'button', on: { click: () => $('findDlg').close() } }, 'Done') : el('button', { class: 'btn main', type: 'button', on: { click: go(1) } }, 'Got it, next')));
+      el('div', { class: 'foot' }, G.k ? el('button', { class: 'btn', type: 'button', on: { click: go(-1) } }, 'Back') : '', last ? el('button', { class: 'btn', type: 'button', on: { click: () => $('findDlg').close() } }, 'Close') : '', last ? el('button', { class: 'btn main', type: 'button', on: { click: () => { $('findDlg').close(); G.way = null; sawIt(t); } } }, sawText(t)) : el('button', { class: 'btn main', type: 'button', on: { click: go(1) } }, 'Got it, next')));
     stepPicture();
   }
   function stepPicture() {
@@ -833,6 +835,89 @@
     startAim();
   }
   $('aimBack').addEventListener('click', () => { const t = P.back; stopAim(); if (t) openFinder(t, 0); });
+
+  // ---------- the diary ----------
+  const diaryRead = () => localStorage.getItem('stargazer.diary');
+  let diary = new SG.Diary(diaryRead, (text) => { try { localStorage.setItem('stargazer.diary', text); return true; } catch { return false; } });
+  const D = { fresh: null, edit: null, gone: null };
+  const dayWords = (at) => fmt({ day: 'numeric', month: 'long', year: 'numeric' })(new Date(at));
+  const diaryCount = () => (diary.things ? `${diary.things} ${diary.things === 1 ? 'thing' : 'things'} seen` : 'still empty');
+  const sawText = (t) => (t.spot === 'no' ? 'We pointed at it!' : 'We saw it!');
+  const NOT_SAVED = 'This device does not let me save it. That happens in private windows, or when the storage is full.';
+  const diarySay = (text, bad = false) => { $('diaryMsg').textContent = text; $('diaryMsg').classList.toggle('bad', bad); };
+  /** The button on an object's page, with the times it was seen before. */
+  function drawSaw() {
+    if (!ui.saw || !S.sel) return;
+    const t = S.sel, seen = diary.of(t.id);
+    ui.saw.replaceChildren(el('button', { class: 'btn', type: 'button', on: { click: () => sawIt(t) } }, sawText(t)),
+      seen.length ? el('span', {}, `In your diary: ${dayWords(seen[0].at)}${seen.length > 1 ? ` and ${seen.length - 1} more` : ''}`) : '');
+  }
+  function sawIt(t) {
+    const r = diary.add({ id: t.id, name: t.name, place: loc.guessed ? '' : loc.name });
+    if (r.first) navigator.storage?.persist?.().catch(() => {}); // asks the browser not to clear it when space runs low
+    openDiary(r);
+  }
+  function openDiary(fresh = null) {
+    Object.assign(D, { fresh, edit: fresh?.entry.u || null, gone: null });
+    diarySay(fresh && !fresh.saved ? NOT_SAVED : '', true);
+    $('diaryIos').hidden = !apple || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    drawDiary();
+    if (!$('diaryDlg').open) $('diaryDlg').showModal();
+    $('diaryDlg').scrollTop = 0;
+  }
+  /** Everything outside the diary that shows what has been seen. */
+  function diaryChanged() {
+    drawSaw();
+    if ($('diaryCount')) $('diaryCount').textContent = diaryCount();
+    document.querySelectorAll('.item[data-t]').forEach((b) => b.classList.toggle('seen', diary.of(b.dataset.t).length > 0));
+  }
+  $('diaryDlg').addEventListener('close', diaryChanged);
+  function drawDiary() {
+    const f = D.fresh, n = diary.things, kids = [];
+    if (f) kids.push(el('div', { class: 'found' }, el('b', {}, f.again ? `${f.entry.name} is already in for this evening` : f.first ? `${f.entry.name}: seen for the first time!` : `${f.entry.name}: seen again!`),
+      el('span', {}, f.again ? 'You can still add to your note.' : f.first ? (n === 1 ? 'The first one in your diary.' : `That makes ${n} different things.`) : `That is ${diary.of(f.entry.id).length} times now.`)));
+    else kids.push(el('p', { class: 'muted' }, diary.seen.length ? `${n} different ${n === 1 ? 'thing' : 'things'} so far. The first was on ${dayWords(diary.seen.at(-1).at)}.` : 'Nothing in here yet. Found something in the sky? Open its page and tap “We saw it!”.'));
+    S.thumbs = [];
+    kids.push(el('ul', { class: 'entries' }, ...diary.seen.map((e) => (e.u === D.edit ? editor(e) : entry(e)))));
+    $('diaryBody').replaceChildren(...kids);
+    runThumbs();
+  }
+  const picture = (e) => { const t = lookup(e.id); return t ? thumb(t) : el('i', { class: 'nothumb' }); };
+  const entry = (e) => el('li', {}, picture(e), el('div', {}, el('b', {}, e.name), el('span', {}, [dayWords(e.at), e.place].filter(Boolean).join(', ')), e.note ? el('p', {}, e.note) : null),
+    el('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${e.name}, ${dayWords(e.at)}`, on: { click: () => { D.edit = e.u; D.fresh = null; drawDiary(); $('diaryBody').querySelector('textarea')?.focus(); } } }, 'Edit'));
+  function editor(e) {
+    const p = SG.localParts(new Date(e.at), loc.tz), two = (x) => String(x).padStart(2, '0'), put = (what) => { if (!diary.change(e.u, what)) diarySay(NOT_SAVED, true); };
+    const today = SG.localParts(new Date(), loc.tz);
+    const note = el('textarea', { rows: 3, maxlength: 1000, placeholder: 'What did it look like? Who saw it first?', 'aria-label': 'Note', on: { input: () => put({ note: note.value }) } });
+    note.value = e.note;
+    const day = el('input', { type: 'date', min: '2000-01-01', max: `${today.y}-${two(today.m)}-${two(today.d)}`, value: `${p.y}-${two(p.m)}-${two(p.d)}`, on: { change: () => { const [y, m, d] = day.value.split('-').map(Number); if (y && day.checkValidity()) put({ at: SG.fromLocal(y, m, d, p.h, p.mi, loc.tz).getTime() }); } } });
+    return el('li', { class: 'edit' }, el('div', { class: 'top2' }, picture(e), el('div', {}, el('b', {}, e.name), el('label', {}, 'Seen on ', day))), note,
+      el('div', { class: 'acts' }, el('button', { class: 'btn', type: 'button', on: { click: () => { D.gone = diary.remove(e.u); D.edit = D.fresh = null; drawDiary(); diarySay(''); $('diaryMsg').append(`${e.name} is out of the diary. `, el('button', { type: 'button', class: 'undo', on: { click: () => { diary.putBack(D.gone); drawDiary(); diarySay('It is back.'); } } }, 'Undo')); } } }, 'Remove'),
+        el('button', { class: 'btn main', type: 'button', on: { click: () => { D.edit = D.fresh = null; drawDiary(); $('diaryDlg').scrollTop = 0; } } }, 'Save')));
+  }
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  $('diarySave').addEventListener('click', async () => {
+    if (!diary.seen.length) return diarySay('There is nothing to save yet.');
+    const p = SG.localParts(new Date(), loc.tz), name = `stargazer-diary-${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+    if (apple) for (const [end, type] of [['json', 'application/json'], ['txt', 'text/plain']]) { // an app on the Home Screen has no downloads, but it can share
+      const files = [new File([diary.file()], `${name}.${end}`, { type })];
+      if (!navigator.canShare?.({ files })) continue;
+      try { await navigator.share({ files }); return diarySay('Choose “Save to Files” there to keep it on the phone.'); } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(new Blob([diary.file()], { type: 'application/json' })), a = el('a', { href: url, download: `${name}.json` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60e3);
+    diarySay(`Look for ${name}.json in your downloads.`);
+  });
+  $('diaryLoad').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = f.size > 8e6 ? { ok: false } : diary.load(await f.text().catch(() => ''));
+    e.target.value = '';
+    D.edit = D.fresh = null; drawDiary();
+    if (!r.ok) return diarySay('That is not a copy of a Stargazer diary. Nothing was changed.', true);
+    diarySay(!r.saved ? NOT_SAVED : r.added ? `${r.added} ${r.added === 1 ? 'entry' : 'entries'} added.${r.same ? ` ${r.same} you already had.` : ''}` : 'You already had everything in it.', !r.saved);
+  });
+  $('diaryBtn').addEventListener('click', () => { $('optDlg').close(); openDiary(); });
+  window.addEventListener('storage', (e) => { if (e.key === 'stargazer.diary') { diary = new SG.Diary(diaryRead, diary.write); diaryChanged(); } }); // changed in another window
 
   // ---------- buttons on the map and time bar ----------
   document.querySelectorAll('[data-az]').forEach((b) => b.addEventListener('click', () => map.goTo({ az: +b.dataset.az, alt: 32, fov: 100 })));

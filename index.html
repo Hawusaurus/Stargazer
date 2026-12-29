@@ -132,7 +132,18 @@
     <label><input type="radio" name="sky" value="5.2"> Town or suburb</label>
     <label><input type="radio" name="sky" value="6.3"> Countryside, really dark</label>
   </fieldset>
+  <button id="diaryBtn" class="btn wide" type="button">Our stargazing diary</button>
   <button id="introBtn" class="btn wide" type="button">How to use Stargazer</button>
+</dialog>
+
+<dialog id="diaryDlg" class="diary" aria-labelledby="diaryTitle">
+  <form method="dialog"><h2 id="diaryTitle">Our stargazing diary</h2><button class="x" aria-label="Close">×</button></form>
+  <div id="diaryBody"></div>
+  <p id="diaryMsg" class="msg" role="status"></p>
+  <h3>Keep it safe</h3>
+  <p class="muted">The diary is only on this device, and nobody else can see it. Save a copy now and then, so it does not get lost with the phone. You can also load a copy on a second phone.</p>
+  <p class="muted" id="diaryIos" hidden>On an iPhone, put Stargazer on the Home Screen first and use it from there. Safari may clear what a website saved if you do not open it for a week, and the Home Screen app has its own diary.</p>
+  <div class="acts"><button id="diarySave" class="btn" type="button">Save a copy</button><label class="btn">Load a copy<input id="diaryLoad" class="unseen" type="file" accept=".json,.txt,application/json,text/plain"></label></div>
 </dialog>
 
 <dialog id="introDlg" class="intro" aria-labelledby="introTitle">
@@ -170,6 +181,7 @@
 <script src="js/aim.js"></script>
 <script src="js/sheet.js"></script>
 <script src="js/finder.js"></script>
+<script src="js/diary.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
