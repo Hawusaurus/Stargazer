@@ -18,7 +18,8 @@
     get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(`stargazer.${k}`)) }; } catch { return { ...d }; } },
     set(k, v) { try { localStorage.setItem(`stargazer.${k}`, JSON.stringify(v)); } catch { /* private mode: just forget */ } },
   };
-  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false });
+  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false, apt: 90, phone: '', clouds: false });
+  if (store.get('settings', {}).skyByHand !== true) opts.sky = 'auto';
   const saved = store.get('place', {});
   let loc = Number.isFinite(saved.lat) && saved.tz ? saved : SG.guessPlace();
 
@@ -47,7 +48,11 @@
 
   // ---------- map ----------
   const map = new SG.SkyMap($('map'), { onPick: (id) => (id ? select(id, { fly: false }) : select(null)) });
-  Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: +opts.sky, deep: opts.deep });
+  Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: 5.2, deep: opts.deep });
+  /** Sky brightness here without Moon or twilight: measured from the towns around, unless set by hand. */
+  const baseSky = () => (opts.sky !== 'auto' ? { 4.2: 17.9, 5.2: 19.3, 6.3: 21.3 }[opts.sky] : loc.guessed ? 19.3 : SG.lightPollution(loc).mu);
+  const mapSky = () => (opts.sky !== 'auto' ? +opts.sky : clamp(SG.faintest(baseSky()), 4.2, 6.4));
+  map.opts.sky = mapSky();
 
   // ---------- time ----------
   function setTime(ms, { live = false } = {}) {
@@ -217,7 +222,7 @@
     $('nowBtn').setAttribute('aria-pressed', S.live);
     drawStrip();
     updateStatus();
-    if (S.sel) updateDetail();
+    if (S.sel) updateDetail(); else if (tab === 'photo') updatePhoto();
   }
 
   function whereNow(t) {
@@ -263,7 +268,7 @@
   }
 
   // ---------- one object ----------
-  let ui = {}, art = null;
+  let ui = {}, art = null, photo = null;
   function leaveArt() { art?.stop(); art = null; SG.stopSound(); }
   const spotText = (t) => t.spotText || { yes: 'You can spot it', near: 'Something beside it is visible', no: 'Invisible, but you can point at it' }[t.spot];
   function deepParts(t) {
@@ -305,6 +310,8 @@
     if (t.see) kids.push(el('h3', {}, 'What you will see'), el('p', {}, t.see));
     if (t.id === 'moon') { ui.craters = el('p'); kids.push(el('h3', {}, 'On the shadow line right now'), ui.craters); }
     if (t.id === 'saturn') { ui.rings = el('p'); kids.push(el('h3', {}, 'The rings right now'), ui.rings); }
+    const shot = { moon: 'moonscope', jupiter: 'planet', saturn: 'planet', mars: 'planet', venus: 'planet' }[t.id] || (t.kind === 'constellation' ? 'stars' : null);
+    if (shot) kids.push(el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: () => { S.subject = shot; select(null); openTab('photo'); } } }, 'Photograph it with your phone'));
     if (t.kid) kids.push(el('div', { class: 'kid' }, el('h3', {}, 'For young astronomers'), el('p', {}, t.kid)));
 
     if (t.kind !== 'moon') {
@@ -431,6 +438,84 @@
   }
   function setDeep(on) { opts.deep = map.opts.deep = on; store.set('settings', opts); $('deepBtn').setAttribute('aria-pressed', on); map.invalidate(); }
 
+  // ---------- phone photos ----------
+  const VERDICT = { good: 'Go for it', meh: 'Worth a try', no: 'Not right now' };
+  SG.detectPhone().then((p) => { S.phone = p; if (tab === 'photo' && !S.sel) listPhoto(); });
+  function loadClouds() {
+    if (!opts.clouds) { S.clouds = null; return; }
+    const at = `${loc.lat},${loc.lon}`;
+    SG.cloudForecast(loc).then((d) => { if (at === `${loc.lat},${loc.lon}`) { S.clouds = d; S.cloudError = false; updatePhoto(); tonightClouds(); } }, () => { S.clouds = null; S.cloudError = true; updatePhoto(); });
+  }
+  function listPhoto() {
+    const box = $('view-photo');
+    S.subject ||= 'stars';
+    const brand = opts.phone || S.phone?.brand || '', auto = !opts.phone && S.phone;
+    const choose = el('select', { 'aria-label': 'Your phone', on: { change: (e) => { opts.phone = e.target.value === S.phone?.brand ? '' : e.target.value; store.set('settings', opts); listPhoto(); } } },
+      ...(brand ? [] : [el('option', { value: '' }, 'Choose your phone')]), ...Object.entries(SG.PHONES).map(([k, p]) => el('option', { value: k, selected: k === brand }, p.name)));
+    photo = { brand, now: el('p'), verdict: el('div', { class: 'verdict', role: 'status' }), cam: el('dl', { class: 'cam' }), how: el('div'), tips: el('ul', { class: 'tips' }), sky: el('p'), clouds: el('div') };
+    const sw = el('input', { type: 'checkbox', checked: opts.clouds });
+    sw.addEventListener('change', () => { opts.clouds = sw.checked; store.set('settings', opts); S.cloudError = false; loadClouds(); updatePhoto(); });
+    box.replaceChildren(
+      el('div', { class: 'lead' }, el('h2', {}, 'Photograph the sky with your phone'), photo.now),
+      el('div', { class: 'phone' }, el('div', {}, el('b', {}, auto ? S.phone.name : 'Your phone'), auto ? el('span', {}, 'Found automatically. Wrong? Change it here:') : el('span', {}, 'Pick the phone you will use:'), choose)),
+      el('div', { class: 'chips', role: 'group', 'aria-label': 'What to photograph' }, ...SG.SUBJECTS.map(([k, l]) => el('button', { type: 'button', 'aria-pressed': S.subject === k, on: { click: () => { S.subject = k; listPhoto(); } } }, l))),
+      photo.verdict, photo.cam, photo.how, el('h3', { class: 'group' }, 'Tips'), photo.tips,
+      el('h3', { class: 'group' }, 'Your sky at this time'), photo.sky, photo.clouds,
+      el('label', { class: 'switch' }, sw, el('div', {}, el('b', {}, 'Check the clouds'), el('span', {}, 'Sends your position, rounded to about 10 km, to the free weather service Open-Meteo. Everything else on this page works without the internet.'))));
+    loadClouds();
+    updatePhoto();
+  }
+  /** One line about the weather in tonight's summary, if the cloud check is on. */
+  function tonightClouds() {
+    const line = $('cloudLine');
+    if (!line) return;
+    const n = night(), v = opts.clouds && S.clouds ? n.samples.filter((s) => s.sun < -8 && s.t % HOUR < 6e5).map((s) => ({ t: s.t, c: SG.cloudsAt(S.clouds, s.t) })).filter((x) => x.c != null) : [];
+    line.hidden = !v.length;
+    if (!v.length) return;
+    const best = v.reduce((a, b) => (b.c < a.c ? b : a)), mean = v.reduce((a, b) => a + b.c, 0) / v.length;
+    line.textContent = best.c > 70 ? 'The forecast says clouds all night, so this one may be for the sofa.' : mean < 25 ? 'The forecast says mostly clear skies.' : `Some clouds are forecast. It looks clearest around ${hm(new Date(best.t))}.`;
+  }
+  function updatePhoto() {
+    if (!photo || tab !== 'photo') return;
+    const d = now(), phone = SG.PHONES[photo.brand] || SG.PHONES.other, base = baseSky();
+    const clouds = opts.clouds ? SG.cloudsAt(S.clouds, S.t) : null;
+    const a = SG.cameraAdvice({ subject: S.subject, date: d, loc, base, brand: photo.brand, mag: opts.mag, aperture: opts.apt, clouds });
+    const id = JSON.stringify([a.iso, a.time, a.verdict, a.say, a.tips, a.sky.mu.toFixed(1), Math.round(a.sky.moonAlt / 3), clouds && Math.round(clouds / 5), S.cloudError, S.clouds?.length, S.nightId, hm(d), photo.brand]);
+    if (photo.id === id) return;
+    photo.id = id;
+    photo.now.textContent = `Settings for ${longDay(d)} at ${hm(d)}. Move the time bar and they change with it.`;
+    photo.verdict.className = `verdict ${a.verdict}`;
+    photo.verdict.replaceChildren(el('b', {}, VERDICT[a.verdict]), a.say);
+    const cell = (k, v, big) => el('div', { class: big ? 'big' : '' }, el('dt', {}, k), el('dd', {}, v));
+    photo.cam.classList.toggle('faded', a.verdict === 'no');
+    photo.cam.replaceChildren(cell('ISO', String(a.iso), true), cell('Shutter time', SG.shutterText(a.time), true), cell('Focus', a.focus), cell('White balance', a.wb), cell('Lens', a.lens), cell('Self-timer', a.timer), cell('Hold it with', a.hold), cell('File type', 'RAW, if it has it'));
+    const starry = ['stars', 'milky', 'trails'].includes(S.subject);
+    photo.how.replaceChildren(el('h3', { class: 'group' }, phone.auto ? 'On your phone' : `Where to find it: ${phone.mode} mode`),
+      ...(phone.auto && starry && S.subject !== 'trails' ? [el('p', {}, `${phone.path} ${phone.night}`), el('p', { class: 'muted' }, phone.extra)]
+        : phone.auto ? [el('p', {}, S.subject === 'trails' ? 'You need a manual camera app for this one, with the numbers above.' : 'Zoom in, hold your finger on the bright spot until the focus locks, then slide down to make the picture darker until you see detail.'), el('p', { class: 'muted' }, phone.extra)]
+          : [el('p', {}, `${phone.path} Then set the numbers above. If your phone does not go that far, use the closest it offers.`), phone.extra ? el('p', { class: 'muted' }, phone.extra) : '']));
+    photo.tips.replaceChildren(...a.tips.map((t) => el('li', {}, t)));
+    const lp = SG.lightPollution(loc), glow = lp.glow.filter((g) => g.glow > 0.25);
+    const parts = [`You have a ${SG.skyName(base)}${opts.sky === 'auto' ? loc.guessed ? ' (a guess until you share your location)' : ', worked out from the towns around you' : ', as you set it'}.`];
+    if (!loc.guessed && glow.length) parts.push(`Expect a glow low in the ${glow.map((g) => `${SG.compass(g.dir)} from ${g.name} (${Math.round(g.km)} km)`).join(' and in the ')}, so point the other way for faint things.`);
+    parts.push(a.sky.moonAlt > 0 ? `The Moon is up and ${Math.round(a.sky.moonLit * 100)}% lit.` : 'The Moon is below the horizon.');
+    photo.sky.textContent = parts.join(' ');
+    drawClouds(clouds);
+  }
+  function drawClouds(c) {
+    if (!opts.clouds) return photo.clouds.replaceChildren();
+    if (S.cloudError) return photo.clouds.replaceChildren(el('p', { class: 'msg bad' }, 'I could not reach the weather service. Everything else still works.'));
+    if (!S.clouds) return photo.clouds.replaceChildren(el('p', { class: 'muted' }, 'Asking about the clouds…'));
+    const n = night(), hours = [];
+    for (let t = Math.ceil(n.start / HOUR) * HOUR; t < n.end; t += HOUR) { const v = SG.cloudsAt(S.clouds, t); if (v != null) hours.push({ t, v }); }
+    if (!hours.length) return photo.clouds.replaceChildren(el('p', { class: 'muted' }, 'There is no cloud forecast for this night. It only looks about six days ahead.'));
+    const word = (v) => (v <= 20 ? 'clear' : v <= 45 ? 'a few clouds' : v <= 75 ? 'mostly cloudy' : 'cloudy'), every = hours.length > 11 ? 2 : 1;
+    photo.clouds.replaceChildren(el('p', {}, c == null ? '' : `Clouds at ${hm(now())}: about ${Math.round(c)}%, ${word(c)}.`),
+      el('div', { class: 'hours' }, ...hours.map((h, i) => el('button', { type: 'button', title: `${hm(new Date(h.t))}: ${Math.round(h.v)}% cloud`, 'aria-label': `${hm(new Date(h.t))}: ${word(h.v)}`, on: { click: () => { stop(); setTime(h.t); } } }, el('i', { class: h.v <= 20 ? 'l3' : h.v <= 45 ? 'l2' : h.v <= 75 ? 'l1' : 'l0' }), i % every ? '\u00a0' : hm(new Date(h.t)).slice(0, 2)))),
+      el('p', { class: 'key' }, ...[['l3', 'Clear'], ['l2', 'A few clouds'], ['l1', 'Mostly cloudy'], ['l0', 'Cloudy']].map(([k, t]) => el('span', {}, el('i', { class: k }), t))),
+      el('p', { class: 'muted' }, 'Weather data by ', el('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer', style: 'color:inherit' }, 'Open-Meteo.com')));
+  }
+
   const item = (t, line, when) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: () => { select(t.id, { jump: !!when }); } } }, thumb(t), el('div', {}, el('b', {}, t.name), line ? el('span', {}, line) : null, when ? el('span', { class: 'when' }, when) : null)));
 
   function moonLine(n) {
@@ -454,7 +539,7 @@
         el('div', { class: 'acts' }, el('button', { class: 'btn main', type: 'button', on: { click: () => { openPlace(); locate(); } } }, 'Use my location'), el('button', { class: 'btn', type: 'button', on: { click: openPlace } }, 'Choose a town'))));
     }
     const darkText = n.darkFrom ? `Dark from ${hm(n.darkFrom)} to ${hm(n.darkTo)}.` : n.sunHigh ? 'The Sun does not set tonight.' : n.sunset ? `The Sun sets at ${hm(n.sunset)}, but it never gets fully dark tonight.` : 'The Sun stays down all day.';
-    kids.push(el('div', { class: 'lead' }, el('h2', {}, isTonight() ? 'Tonight' : longDay(keyDate(n.key))), el('p', {}, `${isTonight() ? `${longDay(keyDate(n.key))}. ` : ''}${darkText} ${moonLine(n)}`)));
+    kids.push(el('div', { class: 'lead' }, el('h2', {}, isTonight() ? 'Tonight' : longDay(keyDate(n.key))), el('p', {}, `${isTonight() ? `${longDay(keyDate(n.key))}. ` : ''}${darkText} ${moonLine(n)}`), el('p', { id: 'cloudLine', hidden: true })));
     const find = el('input', { class: 'find', type: 'search', placeholder: 'Find a star, planet or constellation', 'aria-label': 'Find a star, planet or constellation', autocomplete: 'off' });
     const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Show' }, ...[['all', 'Everything'], ['scope', 'Telescope'], ['eyes', 'Just eyes']].map(([k, l]) => el('button', { type: 'button', 'aria-pressed': S.gear === k, on: { click: () => { S.gear = k; listTonight(); } } }, l)));
     const out = el('div');
@@ -476,6 +561,7 @@
     };
     find.addEventListener('input', show);
     show();
+    tonightClouds();
   }
 
   function listYear() {
@@ -534,9 +620,9 @@
     setTimeout(go, 30);
   }
 
-  const TABS = ['tonight', 'year', 'soon', 'deep'];
+  const TABS = ['tonight', 'year', 'soon', 'deep', 'photo'];
   let tab = 'tonight';
-  const refreshLists = () => ({ tonight: listTonight, year: listYear, soon: listSoon, deep: listDeep })[tab]();
+  const refreshLists = () => ({ tonight: listTonight, year: listYear, soon: listSoon, deep: listDeep, photo: listPhoto })[tab]();
   function openTab(name) {
     tab = name;
     for (const n of TABS) { $(`tab-${n}`).setAttribute('aria-selected', n === name); $(`tab-${n}`).tabIndex = n === name ? 0 : -1; $(`view-${n}`).hidden = n !== name; }
@@ -545,15 +631,16 @@
   }
   TABS.forEach((n, i) => {
     $(`tab-${n}`).addEventListener('click', () => openTab(n));
-    $(`tab-${n}`).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: 3 }[e.key]; if (d) { const m = TABS[(i + d) % 4]; openTab(m); $(`tab-${m}`).focus(); } });
+    $(`tab-${n}`).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: 4 }[e.key]; if (d) { const m = TABS[(i + d) % 5]; openTab(m); $(`tab-${m}`).focus(); } });
   });
 
   // ---------- location ----------
   function setPlace(p) {
     const wasLive = S.live;
-    loc = p; store.set('place', p);
+    loc = p; store.set('place', p); map.opts.sky = mapSky();
     $('placeName').textContent = p.guessed ? `Near ${p.name}?` : p.name;
     S.nightId = null; S.yearStart = null;
+    if (opts.clouds) { S.clouds = null; loadClouds(); }
     if (S.sel) { const id = S.sel.id; S.sel = null; setTime(S.t, { live: wasLive }); select(id, { fly: false }); } else setTime(S.t, { live: wasLive });
   }
   let watch = null;
@@ -588,9 +675,8 @@
   }
   const pickTown = (p) => { unfollow(); setPlace({ ...p }); $('placeDlg').close(); };
   function listTowns() {
-    const q = $('townIn').value.trim().toLowerCase();
-    const hits = SG.PLACES.filter((p) => q && p.name.toLowerCase().includes(q)).slice(0, 6);
-    $('towns').replaceChildren(...hits.map((p) => el('li', {}, el('button', { type: 'button', on: { click: () => pickTown(p) } }, p.name))), ...(q && !hits.length ? [el('li', { class: 'muted' }, 'Not in my list. A bigger town nearby works just as well.')] : []));
+    const q = $('townIn').value.trim(), hits = SG.findPlaces(q);
+    $('towns').replaceChildren(...hits.map((p) => el('li', {}, el('button', { type: 'button', on: { click: () => pickTown({ name: p.name, lat: p.lat, lon: p.lon, tz: p.tz }) } }, p.name))), ...(q && !hits.length ? [el('li', { class: 'muted' }, 'Not in my list. A bigger town nearby works just as well.')] : []));
   }
   function openPlace() { $('geoMsg').textContent = ''; $('townIn').value = ''; listTowns(); $('placeDlg').showModal(); }
   $('placeBtn').addEventListener('click', openPlace);
@@ -604,17 +690,19 @@
   });
 
   // ---------- settings ----------
-  const save = () => { store.set('settings', opts); Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: +opts.sky }); draw(); };
+  const save = () => { store.set('settings', opts); Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: mapSky() }); draw(); };
   $('setBtn').addEventListener('click', () => {
     $('magIn').value = opts.mag; $('magText').textContent = `${opts.mag}×`;
     document.querySelectorAll('[name=flip]').forEach((r) => { r.checked = r.value === opts.flip; });
-    document.querySelectorAll('[name=sky]').forEach((r) => { r.checked = +r.value === +opts.sky; });
+    document.querySelectorAll('[name=sky]').forEach((r) => { r.checked = r.value === String(opts.sky); });
+    $('aptIn').value = opts.apt;
     $('optLines').checked = opts.lines; $('optNames').checked = opts.names;
     $('setDlg').showModal();
   });
   $('magIn').addEventListener('input', () => { opts.mag = +$('magIn').value; $('magText').textContent = `${opts.mag}×`; if (S.sel) { SG.stopSound(); buildDetail(S.sel); } save(); });
   document.querySelectorAll('[name=flip]').forEach((r) => r.addEventListener('change', () => { opts.flip = r.value; save(); }));
-  document.querySelectorAll('[name=sky]').forEach((r) => r.addEventListener('change', () => { opts.sky = +r.value; save(); }));
+  document.querySelectorAll('[name=sky]').forEach((r) => r.addEventListener('change', () => { opts.sky = r.value; opts.skyByHand = r.value !== 'auto'; save(); }));
+  $('aptIn').addEventListener('change', (e) => { const v = +e.target.value; if (v >= 30 && v <= 500) { opts.apt = v; save(); } else e.target.value = opts.apt; });
   $('optLines').addEventListener('change', (e) => { opts.lines = e.target.checked; save(); });
   $('optNames').addEventListener('change', (e) => { opts.names = e.target.checked; save(); });
   const red = () => { document.documentElement.classList.toggle('red', opts.red); $('redBtn').setAttribute('aria-pressed', opts.red); };
@@ -649,6 +737,7 @@
   if (matchMedia('(max-width: 860px)').matches) map.view.fov = 80;
   const star = SG.TARGETS.filter((t) => t.kind !== 'constellation').map((t) => ({ t, v: SG.visibility(t, night(), loc) })).filter((x) => x.v?.evening).sort((a, b) => b.v.score - a.v.score)[0];
   if (star) { const p = whereNow(star.t); if (p.alt > 0) { map.view.az = p.az; map.invalidate(); } }
+  if (opts.clouds) loadClouds();
   if (loc.follow) {
     follow();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && loc.follow) { unfollow(); follow(); } });

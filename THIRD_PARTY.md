@@ -5,6 +5,8 @@
 | [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross | `js/vendor/astronomy.browser.min.js` | MIT (text at the top of the file) |
 | Star, constellation and Milky Way data from [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn, based on the Hipparcos catalogue (XHIP) | `js/data/sky-data.js` | BSD 3-Clause (below) |
 | [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont) by the Braille Institute of America | `fonts/` | SIL Open Font License 1.1 |
+| Towns from [GeoNames](https://www.geonames.org/), through the `all-the-cities` package, with time zones from `city-timezones` | `js/data/towns.js` | CC BY 4.0 (GeoNames), MIT (packages) |
+| Cloud forecast (only when switched on) by [Open-Meteo](https://open-meteo.com/) | fetched live | CC BY 4.0 |
 
 Reference positions used in the tests come from NASA JPL Horizons. Positions of deep-space objects were checked with the NASA/IPAC Extragalactic Database (NED).
 

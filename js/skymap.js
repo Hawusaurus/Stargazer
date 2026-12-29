@@ -101,7 +101,11 @@
     set(state) { this.state = state; this.invalidate(); }
     invalidate() { if (!this.dirty) { this.dirty = true; requestAnimationFrame(() => { this.dirty = false; if (this.state) this.draw(); }); } }
 
-    get scale() { return Math.min(this.w, this.h) / (4 * Math.tan((this.view.fov * DEG) / 4)); }
+    get scale() {
+      // In a wide, flat window let the view fill the width; for the whole-sky circle, make it fit.
+      const small = Math.min(this.w, this.h), wide = Math.max(small, 0.6 * Math.max(this.w, this.h));
+      return lerp(wide, small, clamp((this.view.fov - 110) / 60, 0, 1)) / (4 * Math.tan((this.view.fov * DEG) / 4));
+    }
     clampView() {
       const v = this.view;
       v.fov = clamp(v.fov, 3, 195); v.alt = clamp(v.alt, 2, 90); v.az = wrap360(v.az);
@@ -316,6 +320,9 @@
         ctx.letterSpacing = '0px';
         return false;
       };
+      // The compass letters are drawn last, on the ground, but keep their place free from the start.
+      const letters = this.compassLetters(project, frame);
+      for (const c of letters) boxes.push([c.x - c.size * 0.5 * c.t.length, c.y - c.size, c.x + c.size * 0.5 * c.t.length, c.y + 4]);
       const above = (v) => dot(v, frame.z) > 0.012;
 
       // ---- Sun, Moon and planets ----
@@ -404,7 +411,8 @@
         }
       }
 
-      this.drawGround(ctx, project, frame, sunAlt, label);
+      this.drawGround(ctx, project, frame, sunAlt);
+      for (const c of letters) label(c.t, c.x, c.y, { size: c.size, weight: 700, color: c.t.length === 1 ? '#ffd58c' : '#b9a47a', center: true, force: true });
       if (selected) this.drawSelection(ctx, project, selected, date, loc, frame, S);
     }
 
@@ -426,15 +434,31 @@
       ctx.restore();
     }
 
-    drawGround(ctx, project, frame, sunAlt, label) {
-      const { w, h, view, scale: S } = this;
-      const spanV = (h / 2 / S) / DEG;
-      if (view.alt - spanV * 1.2 > 6 && view.fov < 60) return;
-      const point = (az, alt) => {
+    /** False when zoomed in so far above the horizon that no ground can be in view. */
+    seesGround() { return !(this.view.alt - (this.h / 2 / this.scale / DEG) * 1.2 > 6 && this.view.fov < 60); }
+
+    /** Turns a compass direction and height into a place on the screen. */
+    pointer(project, frame) {
+      return (az, alt) => {
         const a = az * DEG, e = alt * DEG;
         const n = Math.cos(e) * Math.cos(a), wst = -Math.cos(e) * Math.sin(a), z = Math.sin(e);
         return project([0, 1, 2].map((i) => n * frame.n[i] + wst * frame.w[i] + z * frame.z[i]));
       };
+    }
+
+    compassLetters(project, frame) {
+      if (!this.seesGround()) return [];
+      const { w, h, view } = this, point = this.pointer(project, frame);
+      return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].flatMap((t, i) => {
+        const p = point(i * 45, view.fov > 150 ? -4.5 : -2.6);
+        if (!p || p[2] < 0.25 || p[0] < 8 || p[0] > w - 8 || p[1] > h + 60) return [];
+        return [{ t, x: p[0], y: clamp(p[1], 18, h - (w < 620 ? 62 : 8)), size: t.length === 1 ? 18 : 13 }];
+      });
+    }
+
+    drawGround(ctx, project, frame, sunAlt) {
+      if (!this.seesGround()) return;
+      const { w, h, view } = this, point = this.pointer(project, frame);
       const step = view.fov < 40 ? 0.25 : 1;
       const day = clamp((sunAlt + 8) / 12, 0, 1);
       const layer = (lift, colour) => {
@@ -451,13 +475,6 @@
       };
       layer(0.9, css(mixCol([14, 24, 40], [70, 104, 104], day)));
       layer(0, css(mixCol([6, 11, 20], [40, 64, 56], day)));
-      ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((t, i) => {
-        const p = point(i * 45, view.fov > 150 ? -4.5 : -2.6);
-        if (!p || p[2] < 0.25) return;
-        const x = p[0], y = clamp(p[1], 18, h - (w < 620 ? 62 : 8));
-        if (x < 8 || x > w - 8 || p[1] > h + 60) return;
-        label(t, x, y, { size: t.length === 1 ? 18 : 13, weight: 700, color: t.length === 1 ? '#ffd58c' : '#b9a47a', center: true, force: true });
-      });
     }
 
     drawSelection(ctx, project, t, date, loc, frame, S) {

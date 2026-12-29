@@ -31,11 +31,13 @@
         <button role="tab" id="tab-year" aria-controls="view-year" aria-selected="false" tabindex="-1" type="button">Year</button>
         <button role="tab" id="tab-soon" aria-controls="view-soon" aria-selected="false" tabindex="-1" type="button">Coming up</button>
         <button role="tab" id="tab-deep" aria-controls="view-deep" aria-selected="false" tabindex="-1" type="button">Deep space</button>
+        <button role="tab" id="tab-photo" aria-controls="view-photo" aria-selected="false" tabindex="-1" type="button">Photo</button>
       </nav>
       <section id="view-tonight" role="tabpanel" aria-labelledby="tab-tonight"></section>
       <section id="view-year" role="tabpanel" aria-labelledby="tab-year" hidden></section>
       <section id="view-soon" role="tabpanel" aria-labelledby="tab-soon" hidden></section>
       <section id="view-deep" role="tabpanel" aria-labelledby="tab-deep" hidden></section>
+      <section id="view-photo" role="tabpanel" aria-labelledby="tab-photo" hidden></section>
     </div>
   </aside>
 
@@ -84,6 +86,7 @@
   <form method="dialog"><h2 id="setTitle">My telescope</h2><button class="x" aria-label="Close">×</button></form>
   <label class="field">Magnification <b id="magText"></b><input id="magIn" type="range" min="15" max="200" step="5"></label>
   <p class="hint">Divide the two numbers in millimetres: the focal length on the telescope by the one on the eyepiece. A 500 mm telescope with a 10 mm eyepiece gives 50×.</p>
+  <label class="field">Width of its big lens or mirror, in millimetres<input id="aptIn" type="number" inputmode="numeric" min="30" max="500" step="1"></label>
   <fieldset><legend>The picture in my telescope is</legend>
     <label><input type="radio" name="flip" value="none"> the right way up</label>
     <label><input type="radio" name="flip" value="rot"> upside down</label>
@@ -91,6 +94,7 @@
   </fieldset>
   <h2>The map</h2>
   <fieldset><legend>How dark is it where you are?</legend>
+    <label><input type="radio" name="sky" value="auto"> Work it out from my location</label>
     <label><input type="radio" name="sky" value="4.2"> City, only bright stars</label>
     <label><input type="radio" name="sky" value="5.2"> Town or suburb</label>
     <label><input type="radio" name="sky" value="6.3"> Countryside, really dark</label>
@@ -104,6 +108,7 @@
 
 <script src="js/vendor/astronomy.browser.min.js"></script>
 <script src="js/data/sky-data.js"></script>
+<script src="js/data/towns.js"></script>
 <script src="js/astro.js"></script>
 <script src="js/places.js"></script>
 <script src="js/catalog.js"></script>
@@ -111,6 +116,7 @@
 <script src="js/skymap.js"></script>
 <script src="js/eyepiece.js"></script>
 <script src="js/deepview.js"></script>
+<script src="js/photo.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

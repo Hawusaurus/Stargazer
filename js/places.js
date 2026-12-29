@@ -55,7 +55,27 @@
     return Math.acos(SG.clamp(s, -1, 1)) * 6371;
   };
   SG.distanceKm = km;
-  SG.nearestPlace = (p) => SG.PLACES.map((q) => ({ q, d: km(p, q) })).sort((a, b) => a.d - b.d)[0];
+  SG.nearestPlace = (p) => [...SG.PLACES, ...(SG.towns?.() || [])].reduce((best, q) => {
+    if (Math.abs(q.lat - p.lat) > 6 && best) return best;
+    const d = km(p, q);
+    return !best || d < best.d ? { q, d } : best;
+  }, null);
+  const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ł/g, 'l');
+  const ALSO = { munchen: 'Munich', koln: 'Cologne', nurnberg: 'Nuremberg', hannover: 'Hanover', wien: 'Vienna', kobenhavn: 'Copenhagen', goteborg: 'Gothenburg', genf: 'Geneva', praha: 'Prague', warszawa: 'Warsaw', roma: 'Rome', milano: 'Milan', 'den haag': 'The Hague' };
+  SG.findPlaces = (text, max = 7) => {
+    const q = plain(text.trim());
+    if (!q) return [];
+    const extra = Object.entries(ALSO).filter(([k]) => k.startsWith(q)).map(([, v]) => v);
+    const all = [...SG.PLACES, ...(SG.towns?.() || [])].filter((p) => extra.includes(p.name) || plain(p.name).includes(q));
+    const one = (p) => ALSO[plain(p.name)] || (Object.values(ALSO).includes(p.name) ? p.name : plain(p.name)); // Köln and Cologne are one place
+    const rank = (p) => (extra.includes(p.name) || plain(p.name).startsWith(q) ? 0 : 1);
+    const out = [];
+    for (const p of all.sort((a, b) => rank(a) - rank(b) || (b.pop || 1e6) - (a.pop || 1e6))) {
+      if (!out.some((o) => one(o) === one(p) && km(o, p) < 40)) out.push(p);
+      if (out.length >= max) break;
+    }
+    return out;
+  };
 
   /** Starting guess before anyone has shared a location: the biggest town in the device's time zone. */
   SG.guessPlace = () => {
