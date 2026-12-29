@@ -18,7 +18,7 @@
     get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(`stargazer.${k}`)) }; } catch { return { ...d }; } },
     set(k, v) { try { localStorage.setItem(`stargazer.${k}`, JSON.stringify(v)); } catch { /* private mode: just forget */ } },
   };
-  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false, apt: 90, phone: '', clouds: false });
+  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false, apt: 90, phone: '', clouds: false, finder: '', fflip: 'rot' });
   if (store.get('settings', {}).skyByHand !== true) opts.sky = 'auto';
   const saved = store.get('place', {});
   let loc = Number.isFinite(saved.lat) && saved.tz ? saved : SG.guessPlace();
@@ -313,6 +313,7 @@
     ui.now = el('div', { class: 'now' });
     const kids = [back, el('h2', {}, t.name), el('p', { class: 'kind' }, [t.label || (t.kind === 'constellation' && t.plain ? 'Constellation' : SG.KIND_LABEL[t.kind]), t.alt].filter(Boolean).join(' · ')), ui.now];
     if (canAim) kids.push(el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: startAim } }, 'Find it with your phone'));
+    if (SG.canFind(t)) kids.push((ui.find = el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: () => openFinder(t) } }, 'Find it with the telescope')));
     if (t.deep) kids.push(...deepParts(t));
 
     if (t.kind !== 'constellation') {
@@ -380,6 +381,7 @@
     if (t.kind === 'sun' || !ui.now) return;
     const p = whereNow(t), sun = SG.sunAltitude(now(), loc);
     const v = SG.visibility(t, night(), loc);
+    if (ui.find) ui.find.hidden = !finderTime(t);
     const id = [t.id, Math.round(p.alt), Math.round(p.az / 5), S.nightId, sun > -6].join();
     if (ui.now.dataset.k !== id) {
       ui.now.dataset.k = id;
@@ -711,9 +713,13 @@
   $('setBtn').addEventListener('click', () => {
     $('magIn').value = opts.mag; $('magText').textContent = `${opts.mag}×`;
     document.querySelectorAll('[name=flip]').forEach((r) => { r.checked = r.value === opts.flip; });
+    document.querySelectorAll('[name=finder]').forEach((r) => { r.checked = r.value === opts.finder; });
+    document.querySelectorAll('[name=fflip]').forEach((r) => { r.checked = r.value === opts.fflip; });
+    $('finderFlip').hidden = opts.finder !== 'scope';
     $('aptIn').value = opts.apt;
     $('setDlg').showModal();
   });
+  for (const k of ['finder', 'fflip']) document.querySelectorAll(`[name=${k}]`).forEach((r) => r.addEventListener('change', () => { opts[k] = r.value; G.way = null; $('finderFlip').hidden = opts.finder !== 'scope'; save(); }));
   $('optBtn').addEventListener('click', () => {
     document.querySelectorAll('[name=sky]').forEach((r) => { r.checked = r.value === String(opts.sky); });
     $('optLines').checked = opts.lines; $('optNames').checked = opts.names; $('optDeep').checked = opts.deep;
@@ -741,6 +747,92 @@
   $('introTick').addEventListener('change', (e) => store.set('intro', { read: e.target.checked }));
   $('introGo').addEventListener('click', () => $('introDlg').close());
   $('introBtn').addEventListener('click', () => { $('optDlg').close(); openIntro(); });
+
+  // ---------- finding things with the telescope, one step at a time ----------
+  const G = { t: null, k: 0, way: null, at: null, wake: null };
+  /**
+   * The moment to draw the steps for. Whoever stands outside needs the real time, even if the map shows another hour of
+   * tonight. Otherwise the time on the map, or else when the thing is best that night.
+   */
+  function finderTime(t) {
+    const up = (d) => SG.sunAltitude(d, loc) < -5 && SG.altitudeOf(t, d, loc) > 9, real = new Date();
+    if (isTonight() && up(real)) return real;
+    return up(now()) ? now() : SG.visibility(t, night(), loc)?.best || null;
+  }
+  const finderLive = () => Math.abs(G.at - Date.now()) < 5 * 60e3;
+  const finderSet = () => ({ date: G.at, loc, kind: opts.finder, flip: opts.finder === 'scope' ? opts.fflip : 'none', limit: mapSky(), mag: opts.mag });
+  function openFinder(t, k) {
+    stop(); // a time bar that is playing would turn the pictures all the time
+    const again = G.t === t && G.way && performance.now() - G.seen < 30 * 60e3; // closed by accident, or came back from the map
+    G.k = k ?? (again ? G.k : 0);
+    if (!again) G.way = null;
+    G.t = t; G.at = finderTime(t);
+    if (!G.at) return;
+    $('findFor').textContent = t.name;
+    if (!$('findDlg').open) $('findDlg').showModal();
+    awake(true);
+    drawFinder();
+  }
+  /** Keeps the screen on while the steps are open: hands are busy with the telescope. */
+  function awake(on) {
+    if (!on) { G.wake?.release().catch(() => {}); G.wake = null; return; }
+    if (!G.wake && !document.hidden) navigator.wakeLock?.request('screen').then((w) => { if (!$('findDlg').open) return w.release(); G.wake = w; w.addEventListener('release', () => { G.wake = null; }); }, () => {});
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && $('findDlg').open) { awake(true); refreshFinder(); } });
+  $('findDlg').addEventListener('close', () => { G.seen = performance.now(); awake(false); });
+  /** The sky turns, so the pictures do too. */
+  function refreshFinder() {
+    if (!$('findDlg').open || !opts.finder || !G.way || !finderLive()) return;
+    G.at = new Date(); stepPicture();
+  }
+  setInterval(refreshFinder, 60e3);
+
+  function drawFinder() {
+    const box = $('findBody'), t = G.t, ask = (title, text, list) => {
+      box.replaceChildren(el('h3', { tabindex: '-1' }, title), el('p', { class: 'muted' }, text), el('div', { class: 'choices' }, ...list.map(([label, more, go]) => el('button', { type: 'button', on: { click: go } }, el('b', {}, label), more ? el('span', {}, more) : null))));
+      $('findDlg').scrollTop = 0;
+    };
+    const pick = (v) => () => { opts.finder = v; save(); G.asking = v === 'scope'; G.way = null; drawFinder(); };
+    const pickFlip = (v) => () => { opts.fflip = v; save(); G.asking = false; drawFinder(); };
+    if (!opts.finder) return ask('What do you aim your telescope with?', 'I only ask this once. You can change it later under “My telescope”.', [
+      ['A small finder scope', 'A tiny telescope on top, with a cross in it', pick('scope')],
+      ['A red dot', 'A little window with a red dot in it', pick('dot')],
+      ['Nothing extra', 'You look along the tube', pick('none')]]);
+    if (G.asking) return ask('How does the finder scope show things?', 'Try it on a house or a tree, in daylight and well away from the Sun.', [
+      ['Upside down', 'The most common kind', pickFlip('rot')], ['The right way up', '', pickFlip('none')], ['Mirrored left to right', '', pickFlip('mirror')], ['I do not know yet', 'Then I go for upside down', pickFlip('rot')]]);
+
+    const o = finderSet();
+    G.way ||= SG.findWay(t, o);
+    if (!G.way) return box.replaceChildren(el('p', {}, `There is no good star near ${t.name} at the moment to start from. Try again when it is higher in the sky.`));
+    G.k = clamp(G.k, 0, G.way.length);
+    const n = G.way.length + 1, s = SG.stepWords(t, G.way, G.k, o), last = G.k === n - 1, here = G.way[G.k];
+    const go = (d) => () => { G.k += d; drawFinder(); $('findDlg').scrollTop = 0; box.querySelector('h3').focus({ preventScroll: true }); };
+    G.canvas = el('canvas', { width: 720, height: 720, role: 'img', 'aria-label': last ? `${t.name} as it looks in the eyepiece` : `Star map for this step: ${s.title}` });
+    const stars = G.k || !canAim || !finderLive() || here.goal ? [] : here.a ? [here.a, here.b] : [here]; // the phone can lead to the first star
+    const note = [];
+    if (!finderLive()) note.push(`These steps are for ${isTonight() ? hm(G.at) : `${longDay(G.at)}, ${hm(G.at)}`}. At another time the pictures are turned a little.`);
+    if (G.k === 1 && opts.finder === 'scope' && opts.fflip !== 'none') note.push(`From here on the pictures are ${opts.fflip === 'rot' ? 'upside down' : 'mirrored'}, just like in your finder. The green circle is what you see now, the yellow one is where you are going.`);
+    box.replaceChildren(
+      el('p', { class: 'steps' }, el('span', {}, `Step ${G.k + 1} of ${n}`), ...Array.from({ length: n }, (_, i) => el('i', { class: i === G.k ? 'on' : i < G.k ? 'done' : '' }))),
+      G.canvas,
+      el('div', { 'aria-live': 'polite' }, el('h3', { tabindex: '-1' }, s.title), el('p', {}, s.text)),
+      stars.length ? el('div', { class: 'show' }, ...stars.map((q) => el('button', { class: 'btn', type: 'button', on: { click: () => aimFrom(q) } }, stars.length > 1 ? `Show me ${q.name}` : 'Show me with the phone'))) : '',
+      s.hint ? el('p', { class: 'muted' }, s.hint) : '', ...note.map((x) => el('p', { class: 'muted' }, x)),
+      el('div', { class: 'foot' }, G.k ? el('button', { class: 'btn', type: 'button', on: { click: go(-1) } }, 'Back') : '', last ? el('button', { class: 'btn main', type: 'button', on: { click: () => $('findDlg').close() } }, 'Done') : el('button', { class: 'btn main', type: 'button', on: { click: go(1) } }, 'Got it, next')));
+    stepPicture();
+  }
+  function stepPicture() {
+    if (G.k === G.way.length) SG.drawEyepiece(G.canvas, { target: G.t, date: G.at, loc, field: wholeField(), flip: opts.flip, labels: false });
+    else SG.drawStep(G.canvas, G.t, G.way, G.k, finderSet());
+  }
+  /** Lets the phone lead to the first star. The card on the map then has a button back to the steps. */
+  function aimFrom(star) {
+    P.back = G.t;
+    $('findDlg').close();
+    select(`star-${star.i}`, { fly: false });
+    startAim();
+  }
+  $('aimBack').addEventListener('click', () => { const t = P.back; stopAim(); if (t) openFinder(t, 0); });
 
   // ---------- buttons on the map and time bar ----------
   document.querySelectorAll('[data-az]').forEach((b) => b.addEventListener('click', () => map.goTo({ az: +b.dataset.az, alt: 32, fov: 100 })));
@@ -809,6 +901,7 @@
     Object.assign(P, { on: false, problem: null, lining: false });
     map.aim = null; map.inset = 0;
     aimLayout(); draw();
+    if (P.back) { select(P.back.id, { fly: false }); P.back = null; }
   }
   const sunUp = () => SG.sunAltitude(now(), loc) > -1;
   function nearSun(t) {
@@ -854,13 +947,13 @@
   }
   function updateAim() {
     const t = S.sel, put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-    if (P.problem) { put('aimDir', P.problem[0]); put('aimText', P.problem[1]); $('aimPick').hidden = $('aimMore').hidden = true; return; }
+    if (P.problem) { put('aimDir', P.problem[0]); put('aimText', P.problem[1]); $('aimPick').hidden = $('aimMore').hidden = true; $('aimBack').hidden = !P.back; $('aimStop').hidden = !!P.back; return; }
     if (P.source === 'tilt' && !P.known && !P.lining) startLining();
     const lead = guideTo(t);
     put('aimText', aimWords(t));
     put('aimDir', P.lining ? 'Line up the map' : !P.known ? 'Finding north…' : lead || P.facing(map.view.alt < -4 ? 'Pointing at the ground' : (({ az, alt }) => { const w = SG.whereToLook({ az, alt: Math.max(0, alt) }).replace(' from the horizon', ''); return w[0].toUpperCase() + w.slice(1); })(map.view), performance.now()));
     put('aimLine', P.lining ? 'Cancel' : 'Line up');
-    $('aimPick').hidden = !P.lining; $('aimMore').hidden = P.lining || !t;
+    $('aimPick').hidden = !P.lining; $('aimBack').hidden = P.lining || !P.back; $('aimMore').hidden = P.lining || !t || !!P.back; $('aimStop').hidden = !$('aimBack').hidden;
     map.inset = $('aim').offsetWidth < map.w * 0.5 ? 0 : map.h - $('aim').offsetTop + 8; // in landscape the card stands to the side
   }
   /** Bright things that are up now, so anyone can recognise at least one. */
