@@ -84,7 +84,7 @@
     constructor(canvas, { onPick, onMove }) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
       this.view = { az: 180, alt: 32, fov: 100 };
-      this.opts = { lines: true, names: true, sky: 6 };
+      this.opts = { lines: true, names: true, sky: 6, deep: false };
       this.onPick = onPick; this.onMove = onMove || (() => {});
       this.state = null; this.hits = []; this.dirty = false; this.anim = null;
       new ResizeObserver(() => this.resize()).observe(canvas);
@@ -343,7 +343,7 @@
       // ---- telescope targets ----
       if (dark > 0.35) {
         for (const t of SG.TARGETS) {
-          if (t.body || t.kind === 'constellation' || t.kind === 'star') continue;
+          if (t.body || t.kind === 'constellation' || t.kind === 'star' || (t.deep && opts.deep)) continue;
           if (view.fov > 70 && t.prio < 7 && t !== selected) continue;
           const v = (t.vec ||= unit(t.ra * 15, t.dec));
           const p = project(v);
@@ -361,6 +361,21 @@
             ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.stroke();
           }
           if (view.fov < 125) label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 });
+          hits.push({ x: p[0], y: p[1], r, pri: 2, id: t.id });
+        }
+      }
+
+      // ---- black holes, pulsars and friends ----
+      if (SG.DEEP && (opts.deep || selected?.deep)) {
+        for (const t of SG.DEEP) {
+          if (!opts.deep && t !== selected) continue;
+          const v = (t.vec ||= unit(t.ra * 15, t.dec)), p = project(v);
+          if (!on(p) || !above(v)) continue;
+          const r = view.fov > 110 ? 9 : 13;
+          ctx.globalAlpha = dark > 0.35 ? 1 : 0.55;
+          SG.deepGlyph(ctx, t, p[0], p[1], r);
+          ctx.globalAlpha = 1;
+          if (view.fov < 125) label(t.name, p[0], p[1], { size: 12, color: '#ffc9a3', gap: r + 5 });
           hits.push({ x: p[0], y: p[1], r, pri: 2, id: t.id });
         }
       }

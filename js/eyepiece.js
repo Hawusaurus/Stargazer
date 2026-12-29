@@ -219,7 +219,7 @@
       for (let i = 0; i < n; i++) { const x = (r() - 0.5) * 70, y = (r() - 0.5) * 70; const p = off(x, y); dotStar(p[0], p[1], 9 + r() * 2.2, '#dfe7fb', 0.75); }
     }
 
-    const draw = { moon: drawMoon, planet: drawPlanet, cluster: drawCluster, globular: drawGlobular, nebula: drawNebula, galaxy: drawGalaxy, double: drawDouble, star: drawStar }[t.kind];
+    const draw = { moon: drawMoon, planet: drawPlanet, cluster: drawCluster, globular: drawGlobular, nebula: drawNebula, galaxy: drawGalaxy, double: drawDouble, star: drawStar, hidden: drawHidden }[t.kind];
     if (draw) draw();
     g.restore();
 
@@ -394,7 +394,26 @@
       g.globalAlpha = 1;
     }
 
+    /** Nothing to see here, so mark the exact place. */
+    function drawHidden() {
+      if (t.star) { const z = clamp(10 - t.mag * 0.62, 2.6, 7) * dpr, d = z * 2.4; g.drawImage(SG.glowFor(t.star), -d, -d, 2 * d, 2 * d); }
+      if (t.deep === 'nebula' && t.size > 20) blob(0, 0, t.size * 0.5 * A, t.size * 0.45 * A, 0, [[0, 'rgba(150,170,190,.09)'], [1, 'rgba(150,170,190,0)']]);
+      if (t.id === 'rosette' || t.id === 'eagle') for (let i = 0; i < 26; i++) { const p = off(gauss(r) * 6, gauss(r) * 6); dotStar(p[0], p[1], 6.6 + r() * 3.6, '#d5e2ff'); }
+      if (t.id === 'crabpsr') { const d = byPa(1, 125); blob(0, 0, 3.4 * A, 2.3 * A, Math.atan2(d[1], d[0]), [[0, 'rgba(180,200,210,.3)'], [1, 'rgba(160,185,205,0)']]); }
+      const q = 17 * dpr;
+      g.strokeStyle = 'rgba(255,170,110,.9)'; g.lineWidth = 1.6 * dpr; g.lineCap = 'round';
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; g.beginPath(); g.moveTo(Math.cos(a) * q * 0.75, Math.sin(a) * q * 0.75); g.lineTo(Math.cos(a) * q * 1.5, Math.sin(a) * q * 1.5); g.stroke(); }
+      names.push(['right here', 0, 0, q * 1.7]);
+    }
+
     function drawNebula() {
+      if (t.disc) { // small round planetary nebulae
+        const s = Math.max(t.size * 0.5 * A, 2.2 * dpr);
+        blob(0, 0, s * 1.35, s * 1.25, 0.4, [[0, SG.rgba(t.disc, 0.85)], [0.55, SG.rgba(t.disc, 0.66)], [0.78, SG.rgba(t.disc, 0.24)], [1, SG.rgba(t.disc, 0)]]);
+        if (t.id !== 'snowball') { g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(0, 0, 1.1 * dpr * (mini ? 0.6 : 1), 0, TAU); g.fill(); }
+        return;
+      }
+      if (t.id === 'm1') { const d = byPa(1, 125); blob(0, 0, 3.6 * A, 2.4 * A, Math.atan2(d[1], d[0]), [[0, 'rgba(180,200,210,.42)'], [0.5, 'rgba(165,188,205,.24)'], [1, 'rgba(160,185,205,0)']]); return; }
       if (t.id === 'm57') {
         g.save(); g.rotate(Math.atan2(E[1], E[0]) - 0.5);
         const a = 0.72 * A, b = 0.53 * A;
@@ -435,6 +454,7 @@
       };
       if (t.id === 'm31') { smudge(0, 0, 62, 17, 38, 1); smudge(3.6, -24, 3.2, 2.6, 170, 0.62); smudge(-22, 29, 6, 3.4, 170, 0.22); names.push(['M32, a small companion', ...off(3.6, -24), 8 * dpr]); return; }
       if (t.id === 'm81') { smudge(1.2, -18, 11, 6, 157, 0.8); smudge(1.6, 18.5, 5.6, 1.6, 65, 0.7); names.push(['M81', ...off(1.2, -18), 12 * dpr], ['M82', ...off(1.6, 18.5), 12 * dpr]); return; }
+      if (t.id === 'm87') { smudge(0, 0, 4.2, 3.8, 160, 0.72); return; }
       smudge(0, -1.2, 5, 4, 30, 0.6); smudge(0.6, 3.4, 2.2, 1.7, 80, 0.55);
     }
 
