@@ -1,6 +1,6 @@
 // Keeps a copy of the whole site on the device, so it also works in a field without signal.
 // Fresh files win when the network answers quickly; otherwise the saved copy is used.
-const CACHE = 'stargazer-9';
+const CACHE = 'stargazer-10';
 const FILES = [
   './', 'manifest.webmanifest', 'css/style.css', 'fonts/atkinson-400.woff2', 'fonts/atkinson-700.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

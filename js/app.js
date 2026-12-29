@@ -554,7 +554,10 @@
     const box = $('view-tonight'), n = night();
     S.thumbs = [];
     const kids = [];
-    if (loc.guessed) {
+    if (S.unsure) {
+      kids.push(el('div', { class: 'guess' }, el('p', {}, el('b', {}, loc.name === 'My location' ? 'Are you still in the same place? ' : `Are you still near ${loc.name.replace(/^Near /, '')}? `), `There is no signal here and GPS has not found you yet, so I am using your last place${loc.at ? `, from ${shortDay(new Date(loc.at))}` : ''}.`),
+        el('div', { class: 'acts' }, el('button', { class: 'btn main', type: 'button', on: { click: () => { openPlace(); locate(); } } }, 'Try GPS again'), el('button', { class: 'btn', type: 'button', on: { click: openPlace } }, 'Choose a town'))));
+    } else if (loc.guessed) {
       kids.push(el('div', { class: 'guess' }, el('p', {}, el('b', {}, 'Where are you? '), `I am guessing somewhere near ${loc.name}. Share your location and the map fits your own sky.`),
         el('div', { class: 'acts' }, el('button', { class: 'btn main', type: 'button', on: { click: () => { openPlace(); locate(); } } }, 'Use my location'), el('button', { class: 'btn', type: 'button', on: { click: openPlace } }, 'Choose a town'))));
     }
@@ -659,47 +662,68 @@
   function setPlace(p) {
     const wasLive = S.live;
     loc = p; store.set('place', p); map.opts.sky = mapSky();
-    $('placeName').textContent = p.guessed ? `Near ${p.name}?` : p.name;
+    $('placeName').textContent = placeLabel();
     S.nightId = null; S.yearStart = null;
     if (opts.clouds) { S.clouds = null; loadClouds(); }
     if (S.sel) { const id = S.sel.id; S.sel = null; setTime(S.t, { live: wasLive }); select(id, { fly: false }); } else setTime(S.t, { live: wasLive });
   }
-  let watch = null;
-  const geoOpts = { enableHighAccuracy: false, maximumAge: 5 * 60e3, timeout: 20e3 };
+  let watch = null, search = null;
+  /** The name at the top, with a question mark while it is only a guess or may be out of date. */
+  const placeLabel = () => (loc.guessed ? `Near ${loc.name}?` : S.unsure ? `${loc.name}?` : loc.name);
   function onPosition(pos) {
     // Two decimals is about a kilometre: plenty for the sky, and kinder to privacy.
     const lat = Math.round(pos.coords.latitude * 100) / 100, lon = Math.round(pos.coords.longitude * 100) / 100;
-    const near = SG.nearestPlace({ lat, lon });
-    const p = { lat, lon, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, name: near.d < 12 ? near.q.name : near.d < 90 ? `Near ${near.q.name}` : 'My location', follow: true };
+    const near = SG.nearestPlace({ lat, lon }), wasUnsure = S.unsure;
+    const p = { lat, lon, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, name: near.d < 12 ? near.q.name : near.d < 90 ? `Near ${near.q.name}` : 'My location', follow: true, at: Date.now() };
+    S.unsure = false;
     if (!loc.follow || SG.distanceKm(loc, p) > 3 || loc.tz !== p.tz) setPlace(p);
+    else { loc.at = p.at; store.set('place', loc); if (wasUnsure) { $('placeName').textContent = placeLabel(); refreshLists(); } }
     return p;
   }
   /** Keeps following along while the page is open, so it stays right on holiday too. */
   function follow() {
     if (watch !== null || !navigator.geolocation) return;
-    watch = navigator.geolocation.watchPosition((p) => { if (loc.follow) onPosition(p); }, () => {}, { ...geoOpts, maximumAge: 15 * 60e3 });
+    watch = navigator.geolocation.watchPosition((p) => { if (loc.follow) onPosition(p); }, (e) => { if (e.code !== 1) noSignal(); }, { enableHighAccuracy: false, maximumAge: 15 * 60e3, timeout: 20e3 });
   }
   function unfollow() { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; }
-  function locate() {
-    const msg = $('geoMsg');
-    msg.className = 'msg';
-    if (!navigator.geolocation) { msg.className = 'msg bad'; msg.textContent = 'This browser cannot share a location. Please choose a town.'; return; }
-    msg.textContent = 'Asking your device… you may need to tap Allow.';
-    navigator.geolocation.getCurrentPosition((pos) => {
-      onPosition(pos); follow();
-      msg.textContent = 'Got it. The map now follows you wherever you go.';
-      setTimeout(() => $('placeDlg').close(), 900);
-    }, (e) => {
-      msg.className = 'msg bad';
-      msg.textContent = e.code === 1 ? 'Location is switched off for this page. You can allow it in the browser settings, or choose a town below.' : 'Your device could not find its position. Please try again, or choose a town below.';
-    }, geoOpts);
+  function seek(options) {
+    search?.stop();
+    const mine = (search = SG.findPosition(navigator.geolocation, options));
+    return mine.found.finally(() => { if (search === mine) { search = null; $('gpsBox').hidden = true; $('geoBtn').textContent = 'Use my location'; $('placeBtn').classList.remove('finding'); } });
   }
-  const pickTown = (p) => { unfollow(); setPlace({ ...p }); $('placeDlg').close(); };
+  /** Out of reach of any network. The last place will do for an evening nearby; when it is older than that, GPS has a quiet try. */
+  function noSignal() {
+    const age = Date.now() - (loc.at || 0);
+    if (!loc.follow || search || document.hidden || age < HOUR || Date.now() - (S.gpsTried || 0) < 30 * 60e3) return;
+    S.gpsTried = Date.now();
+    seek({ patience: 0, onGps: () => $('placeBtn').classList.add('finding') }).then(({ pos }) => { if (loc.follow) onPosition(pos); }, () => {
+      if (!loc.follow || age < 12 * HOUR || search) return;
+      S.unsure = true; $('placeName').textContent = placeLabel(); refreshLists();
+    });
+  }
+  async function locate() {
+    if (search && !$('gpsBox').hidden) return search.stop(); // the button says "Stop looking" by now
+    const msg = $('geoMsg'), say = (text, bad) => { msg.className = bad ? 'msg bad' : 'msg'; msg.textContent = text; };
+    if (!navigator.geolocation) return say('This browser cannot share a location. Please choose a town.', true);
+    say('Asking your device… you may need to tap Allow.');
+    // The clock for the quick way only starts after the tap on Allow.
+    const asked = navigator.permissions?.query({ name: 'geolocation' }).then((s) => (s.state !== 'prompt' ? null : new Promise((go) => s.addEventListener('change', go, { once: true })))).catch(() => new Promise((go) => setTimeout(go, 8e3)));
+    try {
+      const { pos, gps } = await seek({ ready: asked, onGps: () => { say(''); $('gpsBox').hidden = false; $('geoBtn').textContent = 'Stop looking'; $('placeBtn').classList.add('finding'); } });
+      onPosition(pos); follow();
+      say(gps ? 'Found you with GPS. The map now follows you wherever you go.' : 'Got it. The map now follows you wherever you go.');
+      setTimeout(() => $('placeDlg').close(), gps ? 1600 : 900);
+    } catch (e) {
+      if (!('code' in e)) throw e;
+      say(e.code === 0 ? '' : e.code === 1 ? 'Location is switched off for this page. You can allow it in the browser settings, or choose a town below.' : 'GPS could not find you either. Walls and trees block it, so try again out in the open, or choose a town below.', true);
+    }
+  }
+  const pickTown = (p) => { search?.stop(); unfollow(); S.unsure = false; setPlace({ ...p }); $('placeDlg').close(); };
   function listTowns() {
     const q = $('townIn').value.trim(), hits = SG.findPlaces(q);
     $('towns').replaceChildren(...hits.map((p) => el('li', {}, el('button', { type: 'button', on: { click: () => pickTown({ name: p.name, lat: p.lat, lon: p.lon, tz: p.tz }) } }, p.name))), ...(q && !hits.length ? [el('li', { class: 'muted' }, 'Not in my list. A bigger town nearby works just as well.')] : []));
   }
-  function openPlace() { $('geoMsg').textContent = ''; $('townIn').value = ''; listTowns(); $('placeDlg').showModal(); }
+  function openPlace() { $('geoMsg').textContent = ''; $('gpsBox').hidden = !search; $('geoBtn').textContent = search ? 'Stop looking' : 'Use my location'; $('townIn').value = ''; listTowns(); $('placeDlg').showModal(); }
   $('placeBtn').addEventListener('click', openPlace);
   $('geoBtn').addEventListener('click', locate);
   $('townIn').addEventListener('input', listTowns);
@@ -1079,7 +1103,7 @@
 
   // ---------- start ----------
   red(); playLook();
-  $('placeName').textContent = loc.guessed ? `Near ${loc.name}?` : loc.name;
+  $('placeName').textContent = placeLabel();
   const first = tonightStart();
   setTime(first.ms, { live: first.live });
   if (matchMedia('(max-width: 860px)').matches) map.view.fov = 80;

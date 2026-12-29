@@ -77,6 +77,37 @@
     return out;
   };
 
+  /**
+   * Asks the device where it is. First the quick, rough way, which phones work out from Wi-Fi and phone masts. If that
+   * fails or takes too long, real GPS joins in: it needs no signal at all, but can take a minute or two. Whichever
+   * answers first wins. "ready" settles once the person has allowed it, so waiting for that tap does not count.
+   */
+  SG.findPosition = (geo, { onGps = () => {}, ready = Promise.resolve(), patience = 8e3, rough = 20e3, gps = 120e3, grace = 15e3 } = {}) => {
+    let stop;
+    const found = new Promise((yes, no) => {
+      const timers = [];
+      let over = false, watch = null, asked = false, roughGone = false, gpsGone = false;
+      const end = (settle, value) => { if (over) return; over = true; timers.forEach(clearTimeout); if (watch !== null) geo.clearWatch(watch); settle(value); };
+      const lost = (e) => { if (roughGone && gpsGone) end(no, e); };
+      const askGps = () => {
+        if (over || asked) return;
+        asked = true; onGps();
+        const giveUp = () => { gpsGone = true; lost({ code: 3 }); };
+        timers.push(setTimeout(giveUp, gps));
+        let hurry = false;
+        const id = geo.watchPosition((pos) => end(yes, { pos, gps: true }), (e) => {
+          if (e.code === 1) end(no, e);
+          else if (!hurry) { hurry = true; timers.push(setTimeout(giveUp, grace)); } // no GPS in here, or just a hiccup: a little longer, then stop
+        }, { enableHighAccuracy: true, maximumAge: 10 * 60e3, timeout: gps });
+        if (over) geo.clearWatch(id); else watch = id;
+      };
+      stop = () => end(no, { code: 0 });
+      ready.then(() => { if (!over) timers.push(setTimeout(askGps, patience)); }, () => {});
+      geo.getCurrentPosition((pos) => end(yes, { pos, gps: false }), (e) => { if (e.code === 1) return end(no, e); roughGone = true; askGps(); lost(e); }, { enableHighAccuracy: false, maximumAge: 5 * 60e3, timeout: rough });
+    });
+    return { found, stop: () => stop() };
+  };
+
   /** Starting guess before anyone has shared a location: the biggest town in the device's time zone. */
   SG.guessPlace = () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin';
