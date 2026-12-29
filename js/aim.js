@@ -209,7 +209,7 @@
       // Calm when held still, quick when swung around.
       const gap = Math.acos(clamp(dot(f, p.f), -1, 1)) / DEG + Math.acos(clamp(dot(u, p.u), -1, 1)) / DEG;
       // A gyroscope only needs the tremble of a hand taken out; a bare compass needs a lot more patience.
-      const still = 1 - clamp(gap / 12, 0, 1), k = 1 - Math.exp(-dt / (p.shaky ? 0.06 + 1.5 * still ** 6 : 0.05 + 0.13 * still));
+      const still = 1 - clamp(gap / 12, 0, 1), k = 1 - Math.exp(-dt / (p.shaky ? 0.06 + 0.84 * still ** 3 : 0.05 + 0.13 * still));
       const blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * k));
       f = blend(f, p.f); u = blend(u, p.u);
       const id = `${p.known}${p.source}`;
