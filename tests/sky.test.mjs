@@ -75,16 +75,18 @@ test('seasons make sense from Berlin', () => {
   assert.ok(SG.yearOutlook(SG.byId.omega, { y: 2027, m: 1, d: 1 }, BERLIN).every((x) => !x.level && !x.late), 'Omega Centauri never rises');
 });
 
-const messier = new URL('../node_modules/d3-celestial/data/messier.json', import.meta.url);
-test('Messier objects sit at their catalogue positions', { skip: !existsSync(messier) }, () => {
-  const cat = Object.fromEntries(JSON.parse(readFileSync(messier)).features.map((f) => [f.id, f.geometry.coordinates]));
+const data = (f) => new URL(`../node_modules/d3-celestial/data/${f}`, import.meta.url);
+test('Messier objects sit at their catalogue positions', { skip: !existsSync(data('messier.json')) }, () => {
+  // Two lists, because the older Messier one is a few tenths of a degree off for M41 and M44.
+  const messier = Object.fromEntries(JSON.parse(readFileSync(data('messier.json'))).features.map((f) => [f.id, f]));
+  const ngc = Object.fromEntries(JSON.parse(readFileSync(data('dsos.14.json'))).features.map((f) => [f.id.replace(/ /g, ''), f]));
   let n = 0;
   for (const t of SG.TARGETS) {
-    const id = /^m(\d+)$/.test(t.id) && !t.body ? t.id.toUpperCase() : null;
-    if (!id || t.id === 'm81' || !cat[id]) continue;
-    const sep = Math.acos(SG.clamp(SG.dot(SG.unit(t.ra * 15, t.dec), SG.unit(...cat[id])), -1, 1)) / SG.DEG;
-    // Big loose clusters have no exact centre, and catalogues differ by a fraction of their width.
-    assert.ok(sep < Math.max(0.2, (t.size / 60) * 0.25), `${id} is ${sep.toFixed(2)}° off`); n++;
+    const m = messier[t.id.toUpperCase()];
+    if (!m || t.body || t.id === 'm81') continue; // the M81 entry points between two galaxies on purpose
+    const lists = [m, ngc[m.properties.desig.replace(/ /g, '')]].filter(Boolean);
+    const sep = Math.min(...lists.map((f) => Math.acos(SG.clamp(SG.dot(SG.unit(t.ra * 15, t.dec), SG.unit(...f.geometry.coordinates)), -1, 1)) / SG.DEG));
+    assert.ok(sep < 0.1, `${t.id} is ${sep.toFixed(2)}° off`); n++;
   }
   assert.ok(n >= 18);
 });
