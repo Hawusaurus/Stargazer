@@ -82,8 +82,9 @@
 
 <dialog id="placeDlg" aria-labelledby="placeTitle">
   <form method="dialog"><h2 id="placeTitle">Where are you stargazing?</h2><button class="x" aria-label="Close">×</button></form>
-  <p>The sky depends on where you stand. Your position stays on this device and is never sent anywhere.</p>
+  <p>The sky depends on where you stand. Your position stays on this device. Only the cloud check sends a very rough one, if you switch it on.</p>
   <button id="geoBtn" class="btn main" type="button">Use my location</button>
+  <div id="gpsBox" class="gps" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s6-5.6 6-10a6 6 0 1 0-12 0c0 4.400 6 10 6 10Z"/><circle cx="10" cy="8" r="2.2"/></svg><div><b>Looking for you with GPS</b><span>It works without any signal, but can take a minute or two. Go outside, with a clear view of the sky.</span></div></div>
   <p id="geoMsg" class="msg" role="status"></p>
   <label class="field">Or choose a town<input id="townIn" type="search" placeholder="Start typing, for example Hamburg" autocomplete="off"></label>
   <ul id="towns" class="towns"></ul>

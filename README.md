@@ -28,7 +28,7 @@ Open the address above once with internet.
 - **Android (Chrome):** menu, then "Add to Home screen" or "Install app".
 - **iPhone (Safari):** share button, then "Add to Home Screen".
 
-After that it also works without signal.
+After that it also works without signal. Your position then comes from GPS, which can take a minute or two outdoors.
 
 ## Switch on GitHub Pages
 
