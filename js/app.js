@@ -742,5 +742,5 @@
     follow();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && loc.follow) { unfollow(); follow(); } });
   }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && window.isSecureContext && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })(window.SG = window.SG || {});
