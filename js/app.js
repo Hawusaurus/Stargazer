@@ -156,7 +156,7 @@
           if (run !== null && (q.moon <= 0 || i === pts.length - 1)) { g.fillRect(X(run), 4, X(q.f) - X(run), 3); if (!wide || q.f - run > wide[1]) wide = [run, q.f - run]; run = null; }
         });
         g.globalAlpha = 1;
-        if (wide && wide[1] * inner > 74 && t?.kind !== 'moon') { g.textAlign = 'left'; g.fillStyle = '#e9e4d2'; g.fillText('Moon is up', X(wide[0]) + 3, 20); g.textAlign = 'center'; }
+        if (wide && wide[1] * inner > 74 && t?.kind !== 'moon' && !(t && W < 560)) { g.textAlign = 'left'; g.fillStyle = '#e9e4d2'; g.fillText('Moon is up', X(wide[0]) + 3, 20); g.textAlign = 'center'; }
       } else {
         for (let i = 0; i < 12; i++) { const k = SG.addDays(S.yearStart, 0), m = { y: k.y + Math.floor((k.m - 1 + i) / 12), m: ((k.m - 1 + i) % 12) + 1, d: 1 }; const f = (Date.UTC(m.y, m.m - 1, 1) - Date.UTC(k.y, k.m - 1, 1)) / DAY / 365; tick(f, ''); g.fillStyle = '#c9d5ea'; g.fillText(monthName(m, W < 560 ? 'narrow' : 'short'), X(f + 15 / 365), H - 5); }
       }
@@ -219,7 +219,9 @@
   function draw() {
     const d = now();
     map.set({ date: d, loc, selected: S.sel });
-    $('dateText').textContent = shortDay(d);
+    const day = shortDay(d), cut = day.indexOf(' ') + 1;
+    if ($('dateText').textContent !== day) { const [, date, year] = day.slice(cut).match(/^(.*?)( \d{4})?$/); $('dateText').replaceChildren(el('span', { class: 'wd' }, day.slice(0, cut)), date, el('span', { class: 'yr' }, year || '')); } // narrow phones leave out the weekday
+    $('dateText').classList.toggle('long', day.length > 12);
     const p = SG.localParts(d, loc.tz);
     $('dateIn').value = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
     $('clock').textContent = hm(d);
@@ -252,6 +254,7 @@
     const t = id ? lookup(id) : null;
     if (t !== S.sel) leaveArt();
     if (!t) { S.sel = null; $('detail').hidden = true; $('lists').hidden = false; $('panel').scrollTop = S.listScroll || 0; draw(); return; }
+    if (fly && sheet.at === 'full') { sheet.rest('half'); S.wasFull = true; } // so the map can show where it is
     if (!S.sel) S.listScroll = $('panel').scrollTop;
     const fresh = S.sel !== t;
     S.sel = t;
@@ -265,6 +268,13 @@
     draw();
     const p = whereNow(t);
     if (fly && p.alt > -2) map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88), fov: t.kind === 'constellation' ? 70 : clamp(map.view.fov, 35, 60) });
+  }
+  /** Back to the list, just as it was left. */
+  function goBack() {
+    const full = S.wasFull && sheet.at === 'half';
+    S.wasFull = false;
+    if (full) sheet.rest('full');
+    select(null);
   }
   const goBest = (t) => { const v = SG.visibility(t, night(), loc); if (v) { stop(); setTime(v.best.getTime()); const p = whereNow(t); map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88) }); } };
   function goMonth(t, m) {
@@ -295,7 +305,7 @@
   function buildDetail(t) {
     ui = {};
     const box = $('detail');
-    const back = el('button', { class: 'back', type: 'button', on: { click: () => select(null) } }, '‹ Back to the list');
+    const back = el('div', { class: 'backrow' }, el('button', { class: 'back', type: 'button', on: { click: goBack } }, '‹ Back to the list'), el('button', { class: 'about', type: 'button', on: { click: () => sheet.rest('half') } }, t.name));
     if (t.kind === 'sun') {
       box.replaceChildren(back, el('h2', {}, 'The Sun'), el('div', { class: 'safety' }, el('b', {}, 'Never point the telescope at the Sun. '), 'Not even for a second, and not through the little finder either. It can blind you instantly. Wait until it has set completely before you take the telescope out.'));
       return;
@@ -636,6 +646,7 @@
     for (const n of TABS) { $(`tab-${n}`).setAttribute('aria-selected', n === name); $(`tab-${n}`).tabIndex = n === name ? 0 : -1; $(`view-${n}`).hidden = n !== name; }
     $('panel').scrollTop = 0;
     refreshLists();
+    if (sheet.at === 'low') sheet.rest('half');
   }
   TABS.forEach((n, i) => {
     $(`tab-${n}`).addEventListener('click', () => openTab(n));
@@ -734,7 +745,7 @@
   $('nowBtn').addEventListener('click', () => { stop(); S.yearStart = null; setTime(Date.now(), { live: true }); });
   $('playBtn').addEventListener('click', play);
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-  $('sheetBtn').addEventListener('click', () => { const c = $('app').classList; if (c.contains('tall')) { c.remove('tall'); c.add('low'); } else if (c.contains('low')) c.remove('low'); else c.add('tall'); });
+  const sheet = SG.createSheet({ app: $('app'), panel: $('panel'), bar: $('sheetBtn'), above: [document.querySelector('.top'), document.querySelector('.time')] });
   new ResizeObserver(() => drawStrip()).observe(strip);
   document.fonts?.ready.then(() => { stripKey = ''; draw(); });
 
@@ -820,7 +831,7 @@
     put('aimDir', P.lining ? 'Line up the map' : !P.known ? 'Finding north…' : map.view.alt < -4 ? 'Pointing at the ground' : (({ az, alt }) => { const w = SG.whereToLook({ az, alt: Math.max(0, alt) }).replace(' from the horizon', ''); return w[0].toUpperCase() + w.slice(1); })(map.view));
     put('aimLine', P.lining ? 'Cancel' : 'Line up');
     $('aimPick').hidden = !P.lining; $('aimMore').hidden = P.lining || !t;
-    map.inset = $('aim').offsetWidth < map.w * 0.5 ? 0 : $('aim').offsetHeight + 16; // in landscape the card stands to the side
+    map.inset = $('aim').offsetWidth < map.w * 0.5 ? 0 : map.h - $('aim').offsetTop + 8; // in landscape the card stands to the side
   }
   /** Bright things that are up now, so anyone can recognise at least one. */
   function startLining() {
@@ -848,10 +859,10 @@
     say(P.note); updateAim();
   }
   $('aimBtn').addEventListener('click', startAim);
-  new ResizeObserver(() => { if (P.on) { updateAim(); map.invalidate(); } }).observe($('map')); // turned sideways, or the lists just made room
+  new ResizeObserver(() => { if (P.on) { updateAim(); map.invalidate(); } }).observe($('map').parentElement); // turned sideways, or the lists just made room
   $('aimStop').addEventListener('click', stopAim);
   $('aimMore').addEventListener('click', () => {
-    stopAim(); $('app').classList.remove('low'); $('panel').scrollTop = 0;
+    stopAim(); sheet.rest('half'); $('panel').scrollTop = 0;
     const p = S.sel && whereNow(S.sel);
     if (p && p.alt > -2) map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88) });
   });
