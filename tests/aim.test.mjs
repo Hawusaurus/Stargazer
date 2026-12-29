@@ -97,6 +97,48 @@ test('Android: lining up holds, even when the compass disagrees', () => {
   run(0, 2000); near(v.az, 100, 0.1); p.lineUp(108, v.az); run(2000, 20000); near(v.az, 108, 0.1);
 });
 
+/** Holds the phone still, then moves away evenly. How fast does the shown direction move, compared with the hand? */
+function leave({ gyro, speed = 15, tremble = 2.5, seed = 4 }) {
+  const p = new SG.Pointing(), calm = new SG.Calm(), rates = [], still = [];
+  let slow = 0, sent = null, last = null;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+  for (let ms = 0; ms < 7300; ms += 16) {
+    const t = ms / 1000, az = 20 + (t < 5 ? 0 : t < 5.4 ? (speed * (t - 5) ** 2) / 0.8 : speed * (t - 5.2)), rel = az + 77 + rnd() * 0.04;
+    // Chrome keeps quiet while a reading changes by less than a tenth of a degree.
+    if (gyro && (sent === null || Math.abs(rel - sent) >= 0.1)) { sent = rel; p.feed({ alpha: -rel, beta: 120, gamma: 0, absolute: false, time: ms }); }
+    slow = slow * 0.97 + rnd() * tremble * 0.6;
+    p.feed({ alpha: -(az + slow + rnd() * tremble), beta: 120, gamma: 0, absolute: true, time: ms + 4 });
+    const v = calm.step(p.f, p.u, 0.016, p.shaky);
+    if (last !== null && t > 2) (t < 5 ? still : rates).push((((v.az - last + 540) % 360) - 180) / 0.016);
+    last = v.az;
+  }
+  return { still: Math.max(...still.map(Math.abs)), fastest: Math.max(...rates) / speed, back: Math.min(...rates) / speed, shaky: p.shaky };
+}
+
+test('moving away from an object is followed evenly, without a jump', () => {
+  for (let seed = 5; seed < 12; seed++) for (const speed of [6, 15, 40]) {
+    const g = leave({ gyro: true, speed, seed: seed * 97 }), what = `${speed} deg/s: ${JSON.stringify(g)}`;
+    assert.equal(g.shaky, false, 'a quiet gyroscope still counts'); assert.ok(g.fastest < 1.25 && g.back > -0.25 && g.still < 2, what);
+    const c = leave({ gyro: false, speed, seed: seed * 97 }); assert.equal(c.shaky, true); assert.ok(c.fastest < (speed < 10 ? 3 : 2), `compass only, ${speed} deg/s: ${JSON.stringify(c)}`);
+  }
+});
+
+test('a gyroscope that really stops hands over to the compass', () => {
+  const p = new SG.Pointing(); let v;
+  for (let t = 0; t < 3000; t += 16) { p.feed({ alpha: -100, beta: 120, gamma: 0, absolute: false, time: t }); v = p.feed({ alpha: -20, beta: 120, gamma: 0, absolute: true, time: t + 4 }); }
+  assert.equal(p.shaky, false); near(v.az, 20, 0.1);
+  for (let t = 3000; t < 9000; t += 16) v = p.feed({ alpha: -60, beta: 140, gamma: 0, absolute: true, time: t });
+  assert.equal(p.shaky, true); near(v.az, 60, 0.1); near(v.alt, 50, 0.1);
+});
+
+test('smoothing works in every position, also straight up', () => {
+  for (const [f, u] of [[[0, 0, 1], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0.6, 0, 0.8], [-0.8, 0, 0.6]]]) for (const shaky of [true, false]) {
+    const calm = new SG.Calm(); calm.step([1, 0, 0], [0, 0, 1], 0.016, shaky);
+    let v; for (let i = 0; i < 400; i++) v = calm.step(f, u, 0.016, shaky);
+    const w = SG.viewOf(f, u); near(v.alt, w.alt, 0.05); assert.ok(calm.behind(f, u) < 0.1, `${f} ${calm.behind(f, u)}`);
+  }
+});
+
 test('without a compass it waits for lining up', () => {
   const p = new SG.Pointing(() => 5);
   let v = p.feed({ alpha: 10, beta: 120, gamma: 0 });
