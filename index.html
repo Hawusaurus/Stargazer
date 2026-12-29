@@ -24,7 +24,7 @@
   </header>
 
   <aside class="panel" id="panel" aria-label="What to look at">
-    <button id="sheetBtn" class="sheet" type="button" aria-label="Make this list bigger or smaller"><i></i></button>
+    <button id="sheetBtn" class="sheet" type="button" aria-expanded="true" aria-controls="panel" aria-label="List. Slide it up for more, or down to see more of the map."><i></i></button>
     <div id="detail" hidden></div>
     <div id="lists">
       <nav class="tabs" role="tablist">
@@ -73,7 +73,7 @@
       <span class="grow"></span>
       <button id="nowBtn" class="btn" type="button">Now</button>
       <button id="playBtn" class="btn play" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12l10-6z"/></svg><span>Play</span></button>
-      <div class="seg" role="group" aria-label="What the time bar covers"><button type="button" data-mode="night" aria-pressed="true">One night</button><button type="button" data-mode="year" aria-pressed="false">Whole year</button></div>
+      <div class="seg" role="group" aria-label="What the time bar covers"><button type="button" data-mode="night" aria-pressed="true" aria-label="One night"><span>One </span>night</button><button type="button" data-mode="year" aria-pressed="false" aria-label="Whole year"><span>Whole </span>year</button></div>
     </div>
     <div class="strip"><canvas id="strip" aria-hidden="true"></canvas><input id="slider" type="range" min="0" max="100" step="1" aria-label="Time"></div>
   </section>
@@ -128,6 +128,7 @@
 <script src="js/deepview.js"></script>
 <script src="js/photo.js"></script>
 <script src="js/aim.js"></script>
+<script src="js/sheet.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

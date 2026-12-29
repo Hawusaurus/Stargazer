@@ -88,16 +88,21 @@
       this.opts = { lines: true, names: true, sky: 6, deep: false };
       this.onPick = onPick; this.onMove = onMove || (() => {});
       this.state = null; this.hits = []; this.dirty = false; this.anim = null;
-      new ResizeObserver(() => this.resize()).observe(canvas);
+      new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
       this.resize(); this.bind();
     }
 
+    /** Fits the map into its frame. On phones the list slides over it, so this runs for every step of the finger. */
     resize() {
-      const r = this.canvas.getBoundingClientRect();
-      this.w = Math.max(1, r.width); this.h = Math.max(1, r.height);
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
-      this.invalidate();
+      const r = this.canvas.parentElement.getBoundingClientRect(), c = this.canvas;
+      const w = Math.max(1, r.width), h = Math.max(60, r.height), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      // The canvas is as tall as the window and the frame cuts it off, so a sliding list never needs a new one.
+      if (this.w !== w || this.dpr !== dpr || c.height < Math.round(h * dpr)) {
+        const tall = Math.max(h, window.innerHeight);
+        c.width = Math.round(w * dpr); c.height = Math.round(tall * dpr); c.style.height = `${tall}px`;
+      }
+      Object.assign(this, { w, h, dpr });
+      if (this.state) this.draw(); // at once, or the edge would flicker while sliding
     }
     set(state) { this.state = state; this.invalidate(); }
     invalidate() { if (!this.dirty) { this.dirty = true; requestAnimationFrame(() => { this.dirty = false; if (this.state) this.draw(); }); } }

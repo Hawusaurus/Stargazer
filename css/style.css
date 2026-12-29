@@ -31,7 +31,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* ---- the map ---- */
 .sky { grid-area: sky; position: relative; overflow: hidden; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-#map:active { cursor: grabbing; } #map:focus-visible { outline-offset: -3px; }
+#map:active { cursor: grabbing; } #map:focus-visible { outline: none; } .sky:has(#map:focus-visible)::after { content: ""; position: absolute; inset: 2px; border: 2px solid var(--lamp); pointer-events: none; }
 .look, .zoom { position: absolute; display: flex; border-radius: var(--r); overflow: hidden; background: #0f1a2cd9; border: 1px solid var(--line); }
 .look { right: 12px; bottom: 12px; } .zoom { right: 12px; top: 12px; flex-direction: column; }
 .look button, .zoom button { min-width: 44px; height: 42px; padding: 0 10px; font-weight: 700; }
@@ -90,7 +90,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---- one object ---- */
 #detail { padding: 8px 20px 32px; }
-.back { min-height: 44px; color: var(--lamp); margin-left: -4px; padding: 0 4px; }
+.about { display: none; } .back { flex: none; min-height: 44px; color: var(--lamp); margin-left: -4px; padding: 0 4px; }
 #detail h2 { font-size: 28px; } #detail h3 { font-size: 16px; margin: 20px 0 4px; }
 .kind { color: var(--soft); }
 .now { margin: 12px 0; padding: 12px 16px; border-radius: var(--r); background: var(--raise); } .now b { color: var(--mint); } .now.down b { color: var(--warn); } .now .btn { margin-top: 10px; background: var(--raise2); }
@@ -145,26 +145,33 @@ fieldset { border: 0; padding: 0; margin-top: 16px; } legend { padding: 0; margi
 
 /* ---- phones ---- */
 @media (max-width: 860px) {
-  #app { grid-template: "top" auto "sky" minmax(0, 1fr) "time" auto "panel" 40dvh / minmax(0, 1fr); }
-  #app.tall { grid-template-rows: auto minmax(0, 1fr) auto 58dvh; } #app.low { grid-template-rows: auto minmax(0, 1fr) auto 44px; }
+  #app { grid-template: "top" auto "sky" minmax(0, 1fr) "time" auto "panel" var(--sheet, 36dvh) / minmax(0, 1fr); }
   .top { padding-left: 14px; gap: 6px; } .top h1 { font-size: 19px; margin-right: 4px; } .top .btn { min-width: 44px; min-height: 44px; padding: 0 11px; } #redBtn span, #setBtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .panel { border-right: 0; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-  .sheet { display: grid; place-items: center; width: 100%; height: 26px; position: sticky; top: 0; z-index: 3; background: var(--panel); } .sheet i { width: 44px; height: 5px; border-radius: 3px; background: #5b7095; } .low .sheet { height: 44px; }
+  /* The list slides: js/sheet.js sets --sheet. The bar, the tabs and the back row are where you grab it. */
+  .sheet { display: grid; place-items: center; width: 100%; height: 26px; position: sticky; top: 0; z-index: 3; background: var(--panel); } .sheet i { width: 44px; height: 5px; border-radius: 3px; background: #7d92b8; transition: width .15s, background .15s; } .sliding .sheet i { width: 60px; background: var(--lamp); }
+  .sheet, .tabs, .tabs button, .backrow, .backrow button { touch-action: none; } .sliding .panel { user-select: none; -webkit-user-select: none; } [data-sheet="low"] .panel { overflow: hidden; }
   .tabs { top: 26px; } .read { top: 75px; }
+  #detail { padding-top: 0; } .backrow { position: sticky; top: 26px; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 49px; margin: 0 -16px 4px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  [data-sheet="low"] .about { display: block; min-width: 0; min-height: 44px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #lists > section, #detail { padding-left: 16px; padding-right: 16px; }
-  .time { padding: 8px 12px 10px; } .time .row { flex-wrap: wrap; gap: 8px; margin-bottom: 6px; } .word { display: none; }
+  .time { position: relative; padding: 8px 12px 10px; } .time .row { gap: 8px; justify-content: space-between; margin-bottom: 6px; } .word, .time .grow { display: none; }
   .strip, .strip input::-webkit-slider-runnable-track, .strip input::-webkit-slider-thumb { height: 58px; } .strip input::-moz-range-thumb, .strip input::-moz-range-track { height: 58px; }
-  .clock { font-size: 24px; min-width: 66px; } .play { min-width: 44px; padding: 0 12px; } .play span { display: none; } .seg { flex: 1; } .seg button { flex: 1; min-height: 34px; }
+  .clock { font-size: 24px; min-width: 66px; } .play { min-width: 44px; padding: 0 12px; } .play span { display: none; }
+  .seg { position: absolute; left: 12px; bottom: 10px; width: 62px; height: 58px; flex-direction: column; } .seg button { flex: 1; min-height: 0; padding: 0; font-size: 15px; line-height: 1; text-transform: capitalize; } .seg button span { display: none; } .strip { margin-left: 70px; }
   .look { right: 8px; bottom: 8px; } .zoom { right: 8px; top: 8px; } .deepbtn { right: 8px; top: 102px; } .tabs { padding: 0 4px; } .tabs button { padding: 0 3px; font-size: 15px; } .status { left: 8px; top: 8px; padding: 8px 12px; font-size: 15px; }
-  .tall .look, .tall .zoom, .tall .deepbtn, .tall .status, .tall .aimbtn { display: none; }
+  .look, .zoom, .deepbtn, .status, .aimbtn { transition: opacity .15s, visibility .15s; } .tight .look, .tight .zoom, .tight .deepbtn, .tight .status, .tight .aimbtn { opacity: 0; visibility: hidden; }
   .aimbtn { left: 8px; top: 8px; } .aim { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
   #app.aiming.full { grid-template: "top" auto "sky" minmax(0, 1fr) / minmax(0, 1fr); } .aiming.full .panel, .aiming.full .time { display: none; } .aiming.full .zoom { display: flex; } .aiming.full .deepbtn { display: grid; }
 }
 /* A phone held sideways: list beside the map, like on a big screen. */
 @media (max-height: 520px) and (max-width: 860px) and (orientation: landscape) {
   #app, #app.tall, #app.low { grid-template: "top top" auto "panel sky" minmax(0, 1fr) "panel time" auto / minmax(260px, 38%) minmax(0, 1fr); }
-  .top { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; } .panel { border-top: 0; border-right: 1px solid var(--line); } .sheet { display: none; } .tabs { top: 0; overflow-x: auto; scrollbar-width: none; } .read { top: 49px; }
-  .time { padding: 6px 10px; } .time .row { flex-wrap: nowrap; margin-bottom: 4px; } .time .seg { display: none; } .strip, .strip input::-webkit-slider-runnable-track, .strip input::-webkit-slider-thumb { height: 44px; } .strip input::-moz-range-thumb, .strip input::-moz-range-track { height: 44px; }
+  .top { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; } .panel { border-top: 0; border-right: 1px solid var(--line); } .sheet { display: none; } .tabs, .backrow { top: 0; } .tabs { overflow-x: auto; scrollbar-width: none; } .tabs, .tabs button, .backrow, .backrow button { touch-action: auto; } [data-sheet="low"] .panel { overflow-y: auto; } [data-sheet="low"] .about { display: none; } .read { top: 49px; }
+  .time { padding: 6px 10px; } .time .row { flex-wrap: nowrap; margin-bottom: 4px; } .time .seg { display: none; } .strip { margin-left: 0; } .strip, .strip input::-webkit-slider-runnable-track, .strip input::-webkit-slider-thumb { height: 44px; } .strip input::-moz-range-thumb, .strip input::-moz-range-track { height: 44px; }
 }
 @media (max-height: 520px) and (max-width: 950px) { .aim { left: max(8px, env(safe-area-inset-left)); right: auto; width: 290px; max-height: calc(100% - 16px); overflow-y: auto; margin: 0; } .aim p { min-height: 0; } .aiming.full .top { display: none; } }
-@media (max-width: 420px) { .date button { width: 34px; } .grid { grid-template-columns: 96px repeat(12, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .date button { width: 34px; } .time .btn { padding: 0 11px; } .time .play { min-width: 40px; padding: 0 9px; } .grid { grid-template-columns: 96px repeat(12, minmax(0, 1fr)); } }
+@media (max-width: 379px) { .time .row { gap: 6px; } .date button { width: 32px; } .clock { font-size: 22px; min-width: 60px; } .wd { display: none; } .long { font-size: 14px; letter-spacing: -.2px; } .top h1 { font-size: 17px; } }
+@media (max-width: 480px) { .long .wd { display: none; } }
+@media (max-width: 345px) { .time .row { gap: 4px; } .date button { width: 28px; } .time .btn { padding: 0 8px; } .yr { display: none; } }
