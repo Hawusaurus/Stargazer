@@ -123,6 +123,31 @@ test('moving away from an object is followed evenly, without a jump', () => {
   }
 });
 
+test('arriving somewhere: an uneven compass does not push the map away', () => {
+  for (const error of [6, 14, 25]) for (let phase = 0; phase < 360; phase += 45) for (const quiet of [true, false]) {
+    const p = new SG.Pointing(), calm = new SG.Calm(); let sent = null, seed = 11 + phase, at = null, worst = 0;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+    for (let ms = 0; ms < 20000; ms += 16) {
+      const t = ms / 1000, x = Math.min(1, Math.max(0, (t - 6) / 3)), az = 20 + 90 * x * x * (3 - 2 * x), rel = az + 77 + 0.03 * t + rnd() * 0.05;
+      if (!quiet || sent === null || Math.abs(rel - sent) >= 0.1) { sent = rel; p.feed({ alpha: -rel, beta: 125, gamma: 0, absolute: false, time: ms }); }
+      p.feed({ alpha: -(az + error * Math.sin((az - phase) * Math.PI / 180) + rnd() * 2), beta: 125, gamma: 0, absolute: true, time: ms + 4 });
+      if (!p.f) continue;
+      const v = calm.step(p.f, p.u, 0.016, p.shaky);
+      if (t > 9.4) { at ??= v.az; worst = Math.max(worst, Math.abs((((v.az - at) % 360) + 540) % 360 - 180)); } // the hand is still from here on
+    }
+    assert.equal(p.shaky, false); assert.ok(worst < 2.2, `compass up to ${error} degrees off, phase ${phase}: moved ${worst.toFixed(1)} degrees`);
+  }
+});
+
+test('a compass that starts out wrong is put right while turning', () => {
+  const p = new SG.Pointing(); let v;
+  for (let ms = 0; ms < 60000; ms += 16) {
+    const t = ms / 1000, az = 60 + 80 * Math.sin(t / 3), wrong = t < 4 ? 30 : 0;
+    p.feed({ alpha: -(az + 50), beta: 120, gamma: 0, absolute: false, time: ms }); v = p.feed({ alpha: -(az + wrong), beta: 120, gamma: 0, absolute: true, time: ms + 4 });
+    if (ms > 59900) assert.ok(Math.abs(v.az - az) < 6, `still ${(v.az - az).toFixed(1)} off`);
+  }
+});
+
 test('a gyroscope that really stops hands over to the compass', () => {
   const p = new SG.Pointing(); let v;
   for (let t = 0; t < 3000; t += 16) { p.feed({ alpha: -100, beta: 120, gamma: 0, absolute: false, time: t }); v = p.feed({ alpha: -20, beta: 120, gamma: 0, absolute: true, time: t + 4 }); }

@@ -35,6 +35,9 @@
     return Math.atan2(s, c) / DEG;
   };
 
+  /** Seconds to settle north; degrees a second it may creep later; and how much of a turn may hide a correction. */
+  const SETTLE = 2.5, CREEP = 0.12, HIDDEN = 0.07;
+
   /**
    * Works out the direction from raw readings. No browser needed, so it can be tested.
    * Phones have two senses of direction. The gyroscope is smooth but does not know north; the compass knows north but
@@ -43,7 +46,7 @@
   SG.Pointing = class {
     constructor(declination = () => 0) {
       this.declination = declination; this.source = null; this.base = null; this.seen = 0; this.fix = 0; this.fixed = false; this.accuracy = null;
-      this.gyro = null; this.now = 0; this.learned = 0; this.miss = 0; this.shown = null; this.busy = 0;
+      this.gyro = null; this.now = 0; this.learned = 0; this.age = 0; this.miss = 0; this.shown = null; this.busy = 0; this.moved = 0; this.mark = null;
     }
     get known() { return this.base !== null || this.fixed; }
     /** True while only the trembling compass is there to go by. */
@@ -51,30 +54,40 @@
     get smooth() { return this.gyro !== null; }
     /**
      * Browsers send nothing while a sensor reads the same, so a silent gyroscope normally just means a phone held still.
-     * It has only really stopped when the compass meanwhile clearly sees the phone move.
+     * It has only really stopped when the compass meanwhile clearly sees the phone move. A compass can wander by a few
+     * degrees on its own, but it never tips over, and it does not turn by a quarter.
      */
     stopped(axes) {
-      if (this.now - this.gyro.at < 1500) return false;
+      if (this.now - this.gyro.at < 1500) { this.mark = null; return false; }
+      this.mark ||= axes;
       const lean = (a) => [a.x[2], a.y[2], a.z[2]];
-      return dot(lean(axes), lean(this.gyro.axes)) < Math.cos(5 * DEG) || Math.abs(this.miss) > 12;
+      return dot(lean(axes), lean(this.gyro.axes)) < Math.cos(5 * DEG) || Math.abs(turnedBy(axes, this.mark)) > 45;
     }
 
-    /** Compares the compass with the gyroscope and moves the idea of north a little closer to the average. */
+    /**
+     * Compares the compass with the gyroscope to learn where north is.
+     *
+     * A compass is off by a different amount in every direction, more so near metal. Following it everywhere would drag
+     * the map along each time the phone comes to rest somewhere new, which feels like being pushed away from the very
+     * thing you were led to. So north is settled in the first seconds. From then on it only creeps towards the average
+     * of everything seen so far, and nearly all of that hides inside the turns of the hand.
+     */
     learnNorth(axes) {
-      const off = turnedBy(axes, this.gyro.axes), dt = clamp((this.now - this.learned) / 1000, 0, 0.5);
-      const first = this.seen === 0;
-      this.learned = this.now;
-      if (first) { this.base = this.shown = off; this.miss = 0; this.seen = 1; return; }
-      // Corrections glide in, so they never look like a movement of the hand.
-      this.shown += turn(this.base - this.shown) * (1 - Math.exp(-dt / 0.8));
-      if (this.now < this.busy && this.seen > 30) return; // a quick turn: the two sensors may not be in step
-      const gap = turn(off - this.base);
-      this.miss += (gap - this.miss) * (1 - Math.exp(-dt / 0.8));
-      if (Math.abs(this.miss) > 25) { this.base = turn(this.base + this.miss); this.miss = 0; this.seen = 20; return; } // the gyroscope started afresh
+      const off = turnedBy(axes, this.gyro.axes), dt = clamp((this.now - this.learned) / 1000, 0, 0.5), moved = this.moved;
+      this.learned = this.now; this.moved = 0;
+      if (this.seen === 0) { this.base = this.shown = off; this.miss = this.age = 0; this.seen = 1; return; }
       this.seen++;
-      // Quick to begin with, then calm. After lining up by hand the compass has hardly any say.
-      const pace = this.fixed ? 60 : Math.abs(this.miss) > 8 ? 1.5 : 6;
-      this.base = turn(this.base + gap * Math.max(1 - Math.exp(-dt / pace), this.fixed ? 0 : 1 / this.seen));
+      const settling = this.age < SETTLE && !this.fixed, gap = turn(off - this.base);
+      if (this.now >= this.busy || settling) { // in a quick turn the two sensors may not be in step
+        this.age += dt;
+        this.miss += (gap - this.miss) * (1 - Math.exp(-dt / 4));
+        // Far beyond what any compass gets wrong, and for long: the gyroscope must have started afresh without a sign.
+        if (this.age > SETTLE && Math.abs(this.miss) > 60) { this.seen = 0; return; }
+        // The plain average to begin with, later one over about the last minute. After lining up by hand, hardly any say.
+        this.base = turn(this.base + gap * (this.fixed ? 1 - Math.exp(-dt / 300) : Math.max(1 / this.seen, dt / clamp(this.age, 0.3, 60))));
+      }
+      const left = turn(this.base - this.shown), most = settling ? Math.abs(left) * (1 - Math.exp(-dt / 0.5)) : CREEP * dt + HIDDEN * moved;
+      this.shown = turn(this.shown + clamp(left, -most, most));
     }
 
     feed({ alpha, beta, gamma, absolute, heading, accuracy, time }, screenAngle = 0) {
@@ -91,7 +104,7 @@
         if (this.gyro) {
           const by = Math.abs(turnedBy(p, this.gyro.axes)), pause = this.now - this.gyro.at;
           if (by > 15 && (pause > 1500 || by > 0.6 * pause)) this.seen = 0; // no hand turns that fast: the sensor was switched off and starts afresh
-          else if (by > 0.05 * clamp(pause, 1, 100)) this.busy = this.now + 250; // over 50 degrees a second
+          else { if (by > 0.05 * clamp(pause, 1, 100)) this.busy = this.now + 250; if (by > 0.004 * clamp(pause, 1, 100)) this.moved += by; } // over 50 and over 4 degrees a second
         }
         this.gyro = { axes: p, at: this.now };
         return this.view(this.seen ? p : null, screenAngle);
@@ -145,7 +158,8 @@
       // Twice through the same gentle filter; a real, fast turn shortens the wait bit by bit.
       const k = 1 - Math.exp(-dt * (4 + 0.12 * Math.max(0, Math.abs(this.speed) - 12)));
       this.half += (this.raw - this.half) * k; this.yaw += (this.half - this.yaw) * k;
-      const late = this.yaw - this.raw, h = 1 - Math.exp(-dt / 0.12), blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * h));
+      const late = this.yaw - this.raw, h = 1 - Math.exp(-dt / (shaky ? 0.12 : 0.12 / (1 + Math.abs(this.speed) / 25))), // the faster, the closer
+        blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * h));
       this.f = blend(this.f, spin(f, late)); this.u = blend(this.u, spin(u, late));
       return viewOf(this.f, this.u);
     }
