@@ -22,7 +22,7 @@
     D('gaiabh1', 'Gaia BH1', 'hole', 262.1712, -0.5811, { label: HOLE, art: { disc: 0 }, tag: 'The closest black hole we know of',
       see: 'Nothing to see, and that is the point. It is not eating anything, so it is completely dark. It was only found in 2022, because a star wobbles around it.',
       kid: 'The picture shows how it bends the starlight behind it, like a magic magnifying glass.', dist: '1,560 light years, which is next door' }),
-    D('v616', 'V616 Monocerotis', 'hole', 95.6856, -0.3456, { label: HOLE, art: { warm: 0.6 }, tag: 'A winter black hole, close to Orion',
+    D('v616', 'V616 Monocerotis', 'hole', 95.6856, -0.3456, { label: HOLE, art: { warm: 0.6 }, tag: 'A black hole close to Orion',
       see: 'Too faint to see. It hides to the left of Orion and slowly nibbles at a small orange star.',
       kid: 'In 1975 it flared up, and for a while it was the brightest thing in the X-ray sky.', dist: 'About 3,500 light years' }),
     D('ton618', 'TON 618', 'hole', 187.1040, 31.4771, { label: HOLE, alt: 'a quasar', art: { warm: 0, jets: 1 }, tag: 'One of the heaviest black holes known',

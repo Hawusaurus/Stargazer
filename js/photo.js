@@ -125,18 +125,18 @@
       if (subject === 'stars') r.tips.push('Longer than about 15 seconds and the stars turn into little lines, because the Earth is turning.', 'Too bright? Halve the ISO. Too dark? Double it.', 'Put a tree, a house or a friend with a torch in the picture. It looks far better than sky alone.');
       if (subject === 'milky') {
         const f = SG.horizonFrame(date, loc);
-        const up = [[270, -28], [285, 0], [309, 41], [15, 61], [82, 34], [105, -5]].map(([a, d], i) => ({ i, ...SG.altAz(SG.unit(a, d), f) })).filter((p) => p.alt > 18);
-        const rich = up.filter((p) => p.i < 3).sort((a, b) => a.i - b.i)[0] || up.sort((a, b) => b.alt - a.alt)[0];
+        const up = [[270, -28], [285, 0], [309, 41], [165, -60], [15, 61], [82, 34], [105, -5]].map(([a, d], i) => ({ i, ...SG.altAz(SG.unit(a, d), f) })).filter((p) => p.alt > 18);
+        const rich = up.filter((p) => p.i < 4).sort((a, b) => a.i - b.i)[0] || up.sort((a, b) => b.alt - a.alt)[0];
         if (r.verdict !== 'no') {
           if (o.base < 20.2) { r.verdict = 'no'; r.say = 'There is too much light where you are for the Milky Way. An hour’s drive away from town makes all the difference.'; }
           else if (sky.moonAlt > 0 && sky.moonLit > 0.3) { r.verdict = 'no'; r.say = 'The Moon is washing out the Milky Way right now. Try again when it has set, or around new Moon.'; }
-          else if (!up.some((p) => p.i < 3)) { r.verdict = 'meh'; r.say = 'Only the fainter winter side of the Milky Way is up. The bright part is a summer sight.'; }
+          else if (!up.some((p) => p.i < 4)) { r.verdict = 'meh'; r.say = loc.lat < 0 ? 'Only the fainter side of the Milky Way is up. The bright part is at its best on winter evenings.' : 'Only the fainter winter side of the Milky Way is up. The bright part is a summer sight.'; }
           else { r.verdict = 'good'; r.say = 'Good conditions for the Milky Way.'; }
         }
         if (rich) r.tips.push(`Point the phone towards the ${SG.compass(rich.az)}, ${Math.round(rich.alt / 10)} fists up from the horizon.`);
         r.tips.push('Take ten pictures in a row without moving anything. A free stacking app can merge them into one much cleaner picture.');
       }
-      if (subject === 'trails') r.tips.push('Take 60 or more pictures one after the other, without a gap. That is about half an hour of turning sky.', 'A free program like StarStaX joins them into circles.', 'Point north to get full circles around the North Star.', 'Plug in a power bank, this eats battery.');
+      if (subject === 'trails') r.tips.push('Take 60 or more pictures one after the other, without a gap. That is about half an hour of turning sky.', 'A free program like StarStaX joins them into circles.', loc.lat < 0 ? 'Point south to get full circles. No bright star marks the middle there, so the sky seems to turn around nothing.' : 'Point north to get full circles around the North Star.', 'Plug in a power bank, this eats battery.');
     }
 
     if (subject === 'moon' || subject === 'moonscope') {

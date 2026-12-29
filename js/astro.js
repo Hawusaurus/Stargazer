@@ -250,14 +250,16 @@
   }
 
   // ---------- the year's events ----------
+  // at: where the meteors seem to come from (degrees). south: what changes south of the Equator.
   const SHOWERS = [
-    { m: 1, d: 3, name: 'Quadrantid meteors', rate: 'up to 80 an hour in a dark sky', tip: 'A short, sharp peak. Best after midnight, looking north-east.' },
-    { m: 4, d: 22, name: 'Lyrid meteors', rate: 'about 15 an hour', tip: 'Look towards bright Vega late in the evening.' },
-    { m: 5, d: 6, name: 'Eta Aquariid meteors', rate: 'about 10 to 40 an hour, more further south', tip: 'Crumbs from Halley’s Comet. Only just before dawn.' },
-    { m: 8, d: 12, name: 'Perseid meteors', rate: 'up to 60 to 100 an hour in a dark sky', tip: 'The summer favourite: blankets, snacks and no telescope needed.' },
-    { m: 10, d: 21, name: 'Orionid meteors', rate: 'about 20 an hour', tip: 'More crumbs from Halley’s Comet, best after midnight.' },
-    { m: 11, d: 17, name: 'Leonid meteors', rate: 'about 10 to 15 an hour', tip: 'Very fast streaks, best after midnight.' },
-    { m: 12, d: 13, name: 'Geminid meteors', rate: 'up to 100 or more an hour in a dark sky', tip: 'The strongest shower of the year, and it starts at bedtime. Wrap up warm!' },
+    { m: 1, d: 3, at: [230, 49], name: 'Quadrantid meteors', rate: 'up to 80 an hour in a dark sky', tip: 'A short, sharp peak. Best after midnight, looking north-east.', south: { rate: 'only a few an hour from here', tip: 'Low in the north, just before dawn.' } },
+    { m: 4, d: 22, at: [271, 34], name: 'Lyrid meteors', rate: 'about 15 an hour', tip: 'Look towards bright Vega late in the evening.', south: { rate: 'about 5 an hour from here', tip: 'Low in the north in the hours before dawn.' } },
+    { m: 5, d: 6, at: [338, -1], name: 'Eta Aquariid meteors', rate: 'about 10 to 40 an hour, more further south', tip: 'Crumbs from Halley’s Comet. Only just before dawn.', south: { rate: 'about 20 to 40 an hour in a dark sky', tip: 'Crumbs from Halley’s Comet, and the south gets the best view. Look east in the last hours before dawn.' } },
+    { m: 7, d: 30, at: [340, -16], name: 'Delta Aquariid meteors', rate: 'about 5 to 10 an hour', tip: 'A quiet warm-up for the Perseids, after midnight.', south: { rate: 'about 20 an hour in a dark sky', tip: 'High overhead after midnight.' } },
+    { m: 8, d: 12, at: [48, 58], name: 'Perseid meteors', rate: 'up to 60 to 100 an hour in a dark sky', tip: 'The summer favourite: blankets, snacks and no telescope needed.', south: { rate: 'fewer from here than the famous numbers', tip: 'Low in the north in the hours before dawn.' } },
+    { m: 10, d: 21, at: [95, 16], name: 'Orionid meteors', rate: 'about 20 an hour', tip: 'More crumbs from Halley’s Comet, best after midnight.' },
+    { m: 11, d: 17, at: [152, 22], name: 'Leonid meteors', rate: 'about 10 to 15 an hour', tip: 'Very fast streaks, best after midnight.', south: { rate: 'about 5 to 10 an hour', tip: 'Very fast streaks, in the last hours before dawn.' } },
+    { m: 12, d: 13, at: [112, 33], name: 'Geminid meteors', rate: 'up to 100 or more an hour in a dark sky', tip: 'The strongest shower of the year, and it starts at bedtime. Wrap up warm!', south: { rate: 'about 30 to 50 an hour in a dark sky', tip: 'The strongest shower of the year. Look north after midnight.' } },
   ];
   const PLANET_IDS = { Mercury: 'mercury', Venus: 'venus', Mars: 'mars', Jupiter: 'jupiter', Saturn: 'saturn', Uranus: 'uranus', Neptune: 'neptune' };
 
@@ -272,7 +274,9 @@
 
     jobs.push(() => {
       const y0 = localParts(from, loc.tz).y;
-      for (const y of [y0, y0 + 1]) for (const s of SHOWERS) {
+      for (const y of [y0, y0 + 1]) for (const all of SHOWERS) {
+        if (90 - Math.abs(loc.lat - all.at[1]) < 12) continue; // never gets high enough here
+        const s = loc.lat < 0 ? { ...all, ...all.south } : all;
         const date = fromLocal(y, s.m, s.d, 23, 0, loc.tz);
         const lit = A.Illumination('Moon', date).phase_fraction;
         const moon = lit < 0.35 ? 'The Moon stays dim, so this is a good year for it.' : lit > 0.75 ? 'A bright Moon will hide the fainter ones this time.' : 'The Moon is about half lit, so expect a bit fewer.';

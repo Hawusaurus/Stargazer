@@ -413,6 +413,19 @@
         if (t.id !== 'snowball') { g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(0, 0, 1.1 * dpr * (mini ? 0.6 : 1), 0, TAU); g.fill(); }
         return;
       }
+      if (t.id === 'tarantula') {
+        blob(0, 0, 15 * A, 12 * A, 0.3, [[0, 'rgba(180,214,206,.4)'], [0.4, 'rgba(160,196,196,.18)'], [1, 'rgba(150,185,195,0)']]);
+        blob(0, 0, 3 * A, 2.6 * A, 0, [[0, 'rgba(236,250,244,.95)'], [0.4, 'rgba(200,230,222,.6)'], [1, 'rgba(170,205,205,0)']]);
+        const q = rng(11);
+        for (let i = 0; i < 8; i++) { // the legs: soft, bent wisps that fade outwards
+          const w = (i / 8) * TAU + q() * 0.5, l = 5 + q() * 6, bend = (q() - 0.5) * 1.5;
+          for (let k = 1; k <= 12; k++) {
+            const f = k / 12, a = w + bend * f * f, d = (1.4 + (l - 1.4) * f) * A;
+            blob(Math.cos(a) * d, Math.sin(a) * d, 1.15 * A, 0.5 * A, a + bend * f, [[0, `rgba(196,228,220,${0.34 * (1 - f * 0.75)})`], [1, 'rgba(170,205,205,0)']]);
+          }
+        }
+        return;
+      }
       if (t.id === 'm1') { const d = byPa(1, 125); blob(0, 0, 3.6 * A, 2.4 * A, Math.atan2(d[1], d[0]), [[0, 'rgba(180,200,210,.42)'], [0.5, 'rgba(165,188,205,.24)'], [1, 'rgba(160,185,205,0)']]); return; }
       if (t.id === 'm57') {
         g.save(); g.rotate(Math.atan2(E[1], E[0]) - 0.5);
@@ -454,6 +467,18 @@
       };
       if (t.id === 'm31') { smudge(0, 0, 62, 17, 38, 1); smudge(3.6, -24, 3.2, 2.6, 170, 0.62); smudge(-22, 29, 6, 3.4, 170, 0.22); names.push(['M32, a small companion', ...off(3.6, -24), 8 * dpr]); return; }
       if (t.id === 'm81') { smudge(1.2, -18, 11, 6, 157, 0.8); smudge(1.6, 18.5, 5.6, 1.6, 65, 0.7); names.push(['M81', ...off(1.2, -18), 12 * dpr], ['M82', ...off(1.6, 18.5), 12 * dpr]); return; }
+      if (t.id === 'lmc' || t.id === 'smc') { // wider than the view, so: a broad glow with knots in it
+        const big = t.id === 'lmc' ? 1 : 0.7, q = rng(hash(t.id) + 7);
+        blob(0, 0, 75 * A, 30 * A, Math.atan2(byPa(1, 115)[1], byPa(1, 115)[0]), [[0, `rgba(196,206,226,${0.3 * big})`], [0.5, `rgba(180,192,218,${0.17 * big})`], [1, 'rgba(160,176,210,0)']]);
+        for (let i = 0; i < 16; i++) smudge((q() - 0.5) * 56, (q() - 0.5) * 34, 1.5 + q() * 4, 1.2 + q() * 2.6, q() * 180, (0.16 + q() * 0.2) * big);
+        return;
+      }
+      if (t.id === 'cena') {
+        smudge(0, 0, 9, 8, 35, 0.75);
+        const d = byPa(1, 122), a = Math.atan2(d[1], d[0]);
+        for (const k of [0, 1]) blob(0, 0, (8 - k * 2) * A, (1.3 - k * 0.5) * A, a, [[0, 'rgba(8,10,18,.6)'], [0.6, 'rgba(8,10,18,.42)'], [1, 'rgba(8,10,18,0)']]);
+        return;
+      }
       if (t.id === 'm87') { smudge(0, 0, 4.2, 3.8, 160, 0.72); return; }
       smudge(0, -1.2, 5, 4, 30, 0.6); smudge(0.6, 3.4, 2.2, 1.7, 80, 0.55);
     }

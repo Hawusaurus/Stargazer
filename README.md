@@ -15,6 +15,8 @@ A night sky map for a small telescope. It shows what is up tonight where you are
 - **Eyepiece view:** Saturn's rings, Jupiter's moons and the Moon at your own magnification. Set it under "My telescope".
 - **Red light:** keeps your eyes used to the dark.
 
+It works on both halves of the Earth. South of the Equator you get the southern sights, such as the Magellanic Clouds and Alpha Centauri, and descriptions that match the way things look from there.
+
 ## Put it on a phone
 
 Open the address above once with internet.
