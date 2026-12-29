@@ -10,6 +10,7 @@ A night sky map for a small telescope. It shows what is up tonight where you are
 - **Year:** which months are good for what, because the sky changes with the seasons.
 - **Coming up:** meteor showers, eclipses, moon phases and planets meeting.
 - **Deep space:** black holes, pulsars, magnetars, nebulae and other extreme things, at their real positions. Most cannot be seen in a small telescope, and the page says so.
+- **Point at the sky:** hold your phone up and the map follows it, with an arrow to whatever you picked. If the compass is off, "Line up" fixes it with one tap on something you can really see.
 - **Photo:** camera settings for your phone, worked out for the sky at the chosen time.
 - **Eyepiece view:** Saturn's rings, Jupiter's moons and the Moon at your own magnification. Set it under "My telescope".
 - **Red light:** keeps your eyes used to the dark.
@@ -34,7 +35,7 @@ Every later push to `main` updates the site by itself.
 
 ## Privacy
 
-There are no accounts, no cookies and no tracking. Your location is rounded to about 1 km and stays on your device. Only if you switch on "Check the clouds" is it rounded further, to about 10 km, and sent to the weather service [Open-Meteo](https://open-meteo.com/).
+There are no accounts, no cookies and no tracking. Your location is rounded to about 1 km and stays on your device. The compass and tilt readings stay there too. Only if you switch on "Check the clouds" is it rounded further, to about 10 km, and sent to the weather service [Open-Meteo](https://open-meteo.com/).
 
 ## Safety
 

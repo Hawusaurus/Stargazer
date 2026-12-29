@@ -47,7 +47,10 @@
   const isTonight = () => sameKey(key(), SG.nightKey(new Date(), loc.tz));
 
   // ---------- map ----------
-  const map = new SG.SkyMap($('map'), { onPick: (id) => (id ? select(id, { fly: false }) : select(null)) });
+  /** Everything about pointing the phone at the sky. Only offered on things you can hold up. */
+  const P = { on: false, lining: false };
+  const canAim = 'DeviceOrientationEvent' in window && window.isSecureContext && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+  const map = new SG.SkyMap($('map'), { onPick: (id) => (P.lining ? id && lineUp(id) : id ? select(id, { fly: false }) : select(null)) });
   Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: 5.2, deep: opts.deep });
   /** Sky brightness here without Moon or twilight: measured from the towns around, unless set by hand. */
   const baseSky = () => (opts.sky !== 'auto' ? { 4.2: 17.9, 5.2: 19.3, 6.3: 21.3 }[opts.sky] : loc.guessed ? 19.3 : SG.lightPollution(loc).mu);
@@ -223,6 +226,8 @@
     drawStrip();
     updateStatus();
     if (S.sel) updateDetail(); else if (tab === 'photo') updatePhoto();
+    $('aimBtn').hidden = !canAim || !!S.sel;
+    if (P.on) updateAim();
   }
 
   function whereNow(t) {
@@ -237,7 +242,7 @@
     const text = p.alt > 0 ? `: look ${SG.whereToLook(p)}.` : ' is below the horizon at this time.';
     if (box.dataset.k === t.id + text) return;
     box.dataset.k = t.id + text;
-    box.replaceChildren(el('b', {}, t.name), text);
+    box.replaceChildren(el('b', {}, t.name), text, ...(canAim && p.alt > 0 && t.kind !== 'sun' ? [' ', el('button', { type: 'button', on: { click: startAim } }, 'Guide me there')] : []));
   }
 
   // ---------- choosing something ----------
@@ -295,6 +300,7 @@
     }
     ui.now = el('div', { class: 'now' });
     const kids = [back, el('h2', {}, t.name), el('p', { class: 'kind' }, [t.label || (t.kind === 'constellation' && t.plain ? 'Constellation' : SG.KIND_LABEL[t.kind]), t.alt].filter(Boolean).join(' · ')), ui.now];
+    if (canAim) kids.push(el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: startAim } }, 'Find it with your phone'));
     if (t.deep) kids.push(...deepParts(t));
 
     if (t.kind !== 'constellation') {
@@ -728,6 +734,126 @@
   $('sheetBtn').addEventListener('click', () => { const c = $('app').classList; if (c.contains('tall')) { c.remove('tall'); c.add('low'); } else if (c.contains('low')) c.remove('low'); else c.add('tall'); });
   new ResizeObserver(() => drawStrip()).observe(strip);
   document.fonts?.ready.then(() => { stripKey = ''; draw(); });
+
+  // ---------- pointing the phone at the sky ----------
+  const aim = SG.createAim({
+    declination: () => SG.declination(loc.lat, loc.lon),
+    onMove: (view, p) => {
+      P.known = p.known; P.source = p.source; P.accuracy = p.accuracy;
+      map.follow(view);
+      const t = performance.now();
+      if (t - (P.shown || 0) > 120) { P.shown = t; updateAim(); }
+    },
+  });
+  const say = (text) => { $('aimSay').textContent = text; };
+  /** Hides everything but the map and a small card, or puts it all back. */
+  function aimLayout() {
+    $('aim').hidden = !P.on && !P.problem;
+    $('app').classList.toggle('aiming', !$('aim').hidden);
+    $('app').classList.toggle('full', P.on);
+    $('aimLine').hidden = !P.on; $('aimStop').textContent = P.on ? 'Stop' : 'Close';
+  }
+  async function startAim() {
+    if (P.on || P.busy) return;
+    P.busy = true;
+    // Phones only show their permission question if this comes first, straight from the tap.
+    const answer = await aim.start();
+    P.busy = false;
+    if (answer === 'stopped') return;
+    if (answer !== 'ok') {
+      P.problem = answer === 'denied'
+        ? ['The phone said no to motion access', 'Close this page completely, open it again, and tap Allow when the phone asks.']
+        : ['No direction from this device', 'It has no motion sensors, or the browser keeps them private. You can still drag the map, or use the letters N, E, S and W.'];
+      aimLayout(); updateAim(); say(P.problem.join('. '));
+      return;
+    }
+    stop();
+    Object.assign(P, { on: true, problem: null, lining: false, note: null, known: false, source: null, accuracy: null });
+    P.fov = map.view.fov;
+    map.view.fov = clamp(map.view.fov, 45, 75);
+    aimLayout();
+    if (S.mode !== 'night') setMode('night');
+    setTime(Date.now(), { live: true });
+    say('The map now follows your phone.');
+  }
+  function stopAim() {
+    if (P.on) { aim.stop(); map.unfollow(); map.view.fov = P.fov; map.view.alt = clamp(map.view.alt, 12, 88); }
+    Object.assign(P, { on: false, problem: null, lining: false });
+    map.aim = null; map.inset = 0;
+    aimLayout(); draw();
+  }
+  const sunUp = () => SG.sunAltitude(now(), loc) > -1;
+  function nearSun(t) {
+    const d = now(), a = SG.vectorOf(t, d, loc), b = SG.bodyVector('Sun', d, loc).v;
+    return sunUp() && Math.acos(clamp(SG.dot(a, b), -1, 1)) / SG.DEG < 25;
+  }
+  function aimWords(t) {
+    if (P.lining) return P.note || 'Point the phone at something you can really see up there. Keep it in the middle of the screen, then tap its name.';
+    if (P.source === 'compass' && !P.known) return 'Hold the phone flat for a moment, like when you read a message, so the compass can settle.';
+    if (P.note && performance.now() < P.noteEnd) return P.note;
+    if (t?.kind === 'sun' || (t && nearSun(t))) return `${t.kind === 'sun' ? 'Never look at the Sun' : `${t.name} is too close to the Sun right now`}. Do not search for it, and keep the telescope away from there.`;
+    if (t) {
+      const p = whereNow(t);
+      if (p.alt < 0) {
+        const v = SG.visibility(t, night(), loc);
+        return `${t.name} is below the horizon right now.${v && v.best.getTime() > S.t ? ` Try again around ${hm(v.best)}.` : ''}`;
+      }
+      const g = SG.guide(map.view, p);
+      map.aim = { guide: g, vector: SG.vectorOf(t, now(), loc) };
+      return g.sep < 5 ? `There it is: ${t.name} is right behind your phone.` : `${t.name}: ${g.say.toLowerCase()}.`;
+    }
+    if (sunUp()) return 'The Sun is up. Never look at it, and never point the telescope near it.';
+    if (P.accuracy > 25) return 'The compass is unsure. Swing the phone in a figure of eight, or tap Line up.';
+    if (loc.guessed) return `I am guessing you are near ${loc.name}. Share your location for a better match.`;
+    return 'Hold the phone up to the sky. Tap a name to find out more.';
+  }
+  function updateAim() {
+    const t = S.sel, put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+    if (P.problem) { put('aimDir', P.problem[0]); put('aimText', P.problem[1]); $('aimPick').hidden = $('aimMore').hidden = true; return; }
+    if (P.source === 'tilt' && !P.known && !P.lining) startLining();
+    map.aim = null;
+    put('aimText', aimWords(t));
+    if (P.lining) map.aim = { lining: true };
+    put('aimDir', P.lining ? 'Line up the map' : !P.known ? 'Finding north…' : map.view.alt < -4 ? 'Pointing at the ground' : (({ az, alt }) => { const w = SG.whereToLook({ az, alt: Math.max(0, alt) }).replace(' from the horizon', ''); return w[0].toUpperCase() + w.slice(1); })(map.view));
+    put('aimLine', P.lining ? 'Cancel' : 'Line up');
+    $('aimPick').hidden = !P.lining; $('aimMore').hidden = P.lining || !t;
+    map.inset = $('aim').offsetWidth < map.w * 0.5 ? 0 : $('aim').offsetHeight + 16; // in landscape the card stands to the side
+  }
+  /** Bright things that are up now, so anyone can recognise at least one. */
+  function startLining() {
+    P.lining = true; P.note = P.source === 'tilt' && !P.known ? 'This phone knows its tilt, but not where north is. Point it at something you can really see up there, then tap its name.' : null;
+    const day = SG.sunAltitude(now(), loc) > -5;
+    const up = [...['moon', 'venus', 'jupiter', 'saturn', 'mars'].map((id) => SG.byId[id]), ...SG.namedStars.filter((s) => s.mag < 1.3).sort((a, b) => a.mag - b.mag)]
+      .filter((t) => t && (!day || t.id === 'moon') && !nearSun(t)).filter((t) => { const { alt } = whereNow(t); return alt > 8 && alt < 75; }).slice(0, 6);
+    $('aimPick').replaceChildren(...(up.length ? up.map((t) => el('button', { type: 'button', on: { click: () => lineUp(t.id) } }, t.name)) : [el('span', { class: 'muted' }, 'Nothing bright is up at the moment. Try again when it is dark.')]));
+    updateAim();
+  }
+  function lineUp(id) {
+    const t = lookup(id);
+    if (!t || t.kind === 'constellation') return;
+    const p = whereNow(t), rise = p.alt - map.view.alt;
+    if (t.kind === 'sun' || nearSun(t)) P.note = 'Not with the Sun, please. Choose something else.';
+    else if (p.alt < 0) P.note = `${t.name} is below the horizon, so it must be something else.`;
+    else if (p.alt > 75) P.note = `${t.name} is too high up for this. Choose something lower.`;
+    else if (Math.abs(rise) > 20) P.note = `${t.name} is ${rise > 0 ? 'higher' : 'lower'} than where your phone points. Aim the middle of the screen at it, then tap its name again.`;
+    else {
+      aim.lineUp(p.az, map.view.az);
+      Object.assign(P, { lining: false, known: true, note: `Lined up with ${t.name}.`, noteEnd: performance.now() + 3500 });
+      navigator.vibrate?.(30);
+      setTimeout(() => { if (P.on) updateAim(); }, 3600); // a phone held still sends nothing that would clear the message
+    }
+    say(P.note); updateAim();
+  }
+  $('aimBtn').addEventListener('click', startAim);
+  new ResizeObserver(() => { if (P.on) { updateAim(); map.invalidate(); } }).observe($('map')); // turned sideways, or the lists just made room
+  $('aimStop').addEventListener('click', stopAim);
+  $('aimMore').addEventListener('click', () => {
+    stopAim(); $('app').classList.remove('low'); $('panel').scrollTop = 0;
+    const p = S.sel && whereNow(S.sel);
+    if (p && p.alt > -2) map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88) });
+  });
+  $('aimLine').addEventListener('click', () => { if (P.lining && (P.known || P.source !== 'tilt')) { P.lining = false; P.note = null; updateAim(); } else if (P.lining) stopAim(); else startLining(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (P.on || P.problem)) stopAim(); });
 
   // ---------- start ----------
   red(); playLook();

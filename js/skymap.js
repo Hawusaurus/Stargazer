@@ -83,7 +83,8 @@
   SG.SkyMap = class {
     constructor(canvas, { onPick, onMove }) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
-      this.view = { az: 180, alt: 32, fov: 100 };
+      this.view = { az: 180, alt: 32, fov: 100, roll: 0 };
+      this.following = false; this.aim = null; this.inset = 0;
       this.opts = { lines: true, names: true, sky: 6, deep: false };
       this.onPick = onPick; this.onMove = onMove || (() => {});
       this.state = null; this.hits = []; this.dirty = false; this.anim = null;
@@ -108,11 +109,20 @@
     }
     clampView() {
       const v = this.view;
-      v.fov = clamp(v.fov, 3, 195); v.alt = clamp(v.alt, 2, 90); v.az = wrap360(v.az);
+      v.fov = clamp(v.fov, 3, 195); v.az = wrap360(v.az);
+      if (!this.following) { v.alt = clamp(v.alt, 2, 90); v.roll = 0; }
     }
+
+    /** Let the phone hold the camera: any height, any tilt. */
+    follow(view) {
+      if (!this.following) { cancelAnimationFrame(this.anim); this.following = true; }
+      Object.assign(this.view, view); this.clampView(); this.invalidate();
+    }
+    unfollow() { this.following = false; this.clampView(); this.invalidate(); }
 
     /** Glide the view to a direction (respects reduced motion). */
     goTo(target, ms = 700) {
+      if (this.following) return;
       const from = { ...this.view };
       const to = { ...from, ...target };
       const turn = ((to.az - from.az + 540) % 360) - 180;
@@ -138,13 +148,14 @@
       const pts = new Map();
       let moved = 0, pinch = 0, lastTap = 0;
       const pan = (dx, dy) => {
+        if (this.following) return;
         const k = 1 / this.scale / DEG;
         this.view.az -= (dx * k) / Math.max(0.3, Math.cos(this.view.alt * DEG));
         this.view.alt += dy * k;
         this.clampView(); this.invalidate(); this.onMove();
       };
       const zoom = (f) => { this.view.fov *= f; this.clampView(); this.invalidate(); this.onMove(); };
-      this.zoomBy = (f) => this.goTo({ fov: clamp(this.view.fov * f, 3, 195) }, 250);
+      this.zoomBy = (f) => (this.following ? zoom(f) : this.goTo({ fov: clamp(this.view.fov * f, 3, 195) }, 250));
       c.addEventListener('pointerdown', (e) => {
         cancelAnimationFrame(this.anim);
         c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -194,10 +205,14 @@
     draw() {
       const { ctx, w, h, view, state, opts } = this;
       const { date, loc, selected } = state;
-      const frame = SG.horizonFrame(date, loc);
+      // Where the planets are only changes with time and place, not when the view turns.
+      const when = `${+date}|${loc.lat}|${loc.lon}`;
+      if (this.sky?.when !== when) this.sky = { when, frame: SG.horizonFrame(date, loc), bodies: Object.fromEntries(SG.BODIES.map((b) => [b, SG.bodyVector(b, date, loc)])) };
+      const { frame, bodies } = this.sky;
       const cam = SG.camera(view.az, view.alt, frame);
       const S = this.scale, cx = w / 2, cy = h / 2;
-      const R = cam.r, U = cam.u, F = cam.f;
+      const roll = view.roll * DEG, cr = Math.cos(roll), sr = Math.sin(roll);
+      const R = cam.r.map((v, i) => v * cr + cam.u[i] * sr), U = cam.u.map((v, i) => v * cr - cam.r[i] * sr), F = cam.f;
       const hits = (this.hits = []);
       const project = (v) => {
         const k = 1 + dot(v, F);
@@ -206,22 +221,26 @@
         return [cx + dot(v, R) * q, cy - dot(v, U) * q, k];
       };
       const on = (p, m = 20) => p && p[0] > -m && p[0] < w + m && p[1] > -m && p[1] < h + m;
-      const bodies = Object.fromEntries(SG.BODIES.map((b) => [b, SG.bodyVector(b, date, loc)]));
       const sunAlt = SG.altAz(bodies.Sun.v, frame).alt;
 
       // ---- sky colour ----
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       const [zen, hor] = skyColours(sunAlt);
-      const a = view.alt * DEG;
-      const hr = (2 / Math.sin(a)) * S;
-      if (hr < 60000) {
+      const a = Math.max(view.alt, -60) * DEG;
+      const hr = (2 / Math.sin(a)) * S, low = view.alt < 3;
+      const reachOut = Math.hypot(w, h) / 2 + 2;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(roll); ctx.translate(-cx, -cy);
+      if (low ? S < 1600 : hr < 60000) {
         const zy = cy - 2 * Math.tan((Math.PI / 2 - a) / 2) * S;
         const hy = cy - (2 / Math.tan(a)) * S;
-        const g = ctx.createRadialGradient(cx, zy, 0, cx, hy, hr);
+        // Near the horizon the circle is so large that a straight fade looks the same.
+        const g = low ? ctx.createLinearGradient(cx, zy, cx, cy + 2 * Math.tan(a / 2) * S) : ctx.createRadialGradient(cx, zy, 0, cx, hy, hr);
         g.addColorStop(0, css(zen)); g.addColorStop(0.55, css(mixCol(zen, hor, 0.22))); g.addColorStop(0.86, css(mixCol(zen, hor, 0.62))); g.addColorStop(1, css(hor));
         ctx.fillStyle = g;
       } else ctx.fillStyle = css(mixCol(zen, hor, clamp(1 - view.alt / 45, 0, 1) * 0.6));
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(cx - reachOut, cy - reachOut, 2 * reachOut, 2 * reachOut);
+      ctx.restore();
 
       // Fewer stars in the wide view so the shapes stay readable; more as you zoom in, as a telescope would.
       const eye = Math.min(opts.sky, twilightLimit(sunAlt));
@@ -300,7 +319,7 @@
       ctx.globalAlpha = 1;
 
       // Labels avoid each other; the important ones go first.
-      const boxes = [];
+      const boxes = [], named = new Set();
       const free = (b) => !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
       const label = (text, x, y, { size = 13, color = '#dfe8f7', weight = 400, center = false, gap = 9, force = false, spacing = '0px' } = {}) => {
         ctx.font = `${weight} ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`;
@@ -367,7 +386,7 @@
             ctx.strokeStyle = 'rgba(255,214,150,.7)'; ctx.lineWidth = 1.2;
             ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.stroke();
           }
-          if (view.fov < 125) label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 });
+          if (view.fov < 125 && label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 })) named.add(t.name);
           hits.push({ x: p[0], y: p[1], r, pri: 2, id: t.id });
         }
       }
@@ -393,7 +412,7 @@
         if (s.mag > Math.max(nameLimit, 3.5) && s !== selected) break;
         const p = project(s.vec);
         if (!on(p) || !above(s.vec)) continue;
-        if (s.mag <= nameLimit && (s.proper || view.fov < 25)) label(s.name, p[0], p[1], { size: 12, color: '#c3d1e8', gap: 7 });
+        if (s.mag <= nameLimit && (s.proper || view.fov < 25) && !named.has(s.name)) label(s.name, p[0], p[1], { size: 12, color: '#c3d1e8', gap: 7 });
         if (s.mag <= limit) hits.push({ x: p[0], y: p[1], r: 2, pri: s.mag < 2 ? 1 : 0, id: s.id });
       }
 
@@ -414,6 +433,7 @@
       this.drawGround(ctx, project, frame, sunAlt);
       for (const c of letters) label(c.t, c.x, c.y, { size: c.size, weight: 700, color: c.t.length === 1 ? '#ffd58c' : '#b9a47a', center: true, force: true });
       if (selected) this.drawSelection(ctx, project, selected, date, loc, frame, S);
+      if (this.following) this.drawAim(ctx, project);
     }
 
     drawMoon(p, r, bodies, R, U, F, sunAlt) {
@@ -435,7 +455,7 @@
     }
 
     /** False when zoomed in so far above the horizon that no ground can be in view. */
-    seesGround() { return !(this.view.alt - (this.h / 2 / this.scale / DEG) * 1.2 > 6 && this.view.fov < 60); }
+    seesGround() { return !(this.view.alt - ((this.following ? Math.hypot(this.w, this.h) : this.h) / 2 / this.scale / DEG) * 1.2 > 6 && this.view.fov < 60); }
 
     /** Turns a compass direction and height into a place on the screen. */
     pointer(project, frame) {
@@ -452,29 +472,53 @@
       return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].flatMap((t, i) => {
         const p = point(i * 45, view.fov > 150 ? -4.5 : -2.6);
         if (!p || p[2] < 0.25 || p[0] < 8 || p[0] > w - 8 || p[1] > h + 60) return [];
-        return [{ t, x: p[0], y: clamp(p[1], 18, h - (w < 620 ? 62 : 8)), size: t.length === 1 ? 18 : 13 }];
+        return [{ t, x: p[0], y: clamp(p[1], 18, h - (this.inset || (w < 620 ? 62 : 8))), size: t.length === 1 ? 18 : 13 }];
       });
     }
 
     drawGround(ctx, project, frame, sunAlt) {
       if (!this.seesGround()) return;
-      const { w, h, view } = this, point = this.pointer(project, frame);
+      const { w, h, view, scale: S } = this, point = this.pointer(project, frame);
+      const ring = Math.abs(view.alt) > 22, reach = ring ? 180 : 150, down = [-Math.sin(view.roll * DEG) * 40 * S, Math.cos(view.roll * DEG) * 40 * S];
       const step = view.fov < 40 ? 0.25 : 1;
       const day = clamp((sunAlt + 8) / 12, 0, 1);
       const layer = (lift, colour) => {
         ctx.fillStyle = colour;
-        ctx.beginPath(); ctx.rect(-10, -10, w + 20, h + 20);
-        let started = false;
-        for (let d = -180; d <= 180; d += step) {
+        ctx.beginPath();
+        // Looking well up, the horizon is a circle around the sky; looking well down, a circle around the ground.
+        if (ring && view.alt > 0) ctx.rect(-10, -10, w + 20, h + 20);
+        let start = null, end = null;
+        for (let d = -reach; d <= reach; d += step) {
           const az = view.az + d;
           const p = point(az, (hills(az + lift * 60) * 0.7 + lift * 0.9));
           if (!p) continue;
-          if (started) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); started = true; }
+          if (start) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); start = p; }
+          end = p;
         }
+        // In between it is nearly a straight line, so everything on the down side of it is ground.
+        if (!ring && start) { ctx.lineTo(end[0] + down[0], end[1] + down[1]); ctx.lineTo(start[0] + down[0], start[1] + down[1]); }
         ctx.closePath(); ctx.fill('evenodd');
       };
       layer(0.9, css(mixCol([14, 24, 40], [70, 104, 104], day)));
       layer(0, css(mixCol([6, 11, 20], [40, 64, 56], day)));
+    }
+
+    /** The middle of the screen, and an arrow towards something that is not in view. */
+    drawAim(ctx, project) {
+      const { w, h, aim } = this, cx = w / 2, cy = h / 2, wide = aim?.lining;
+      ctx.lineCap = 'round'; ctx.lineWidth = wide ? 3 : 1.5; ctx.strokeStyle = wide ? '#ffcf7a' : 'rgba(223,232,247,.6)';
+      const r = wide ? 26 : 13;
+      for (let i = 0; i < 4; i++) { const c = Math.cos(i * Math.PI / 2), s = Math.sin(i * Math.PI / 2); ctx.beginPath(); ctx.moveTo(cx + c * r, cy + s * r); ctx.lineTo(cx + c * (r + 9), cy + s * (r + 9)); ctx.stroke(); }
+      if (!aim?.guide || wide) return;
+      // The arrow circles the middle, where the eye already is, and goes away once the target is close to it.
+      const { dx, dy } = aim.guide, reach = clamp(Math.min(w / 2 - 78, h / 2 - (this.inset || 8) - 34), 44, 110);
+      const p = aim.vector && project(aim.vector);
+      if (p && Math.hypot(p[0] - cx, p[1] - cy) < reach + 30) return;
+      ctx.save();
+      ctx.translate(cx + dx * reach, cy + dy * reach); ctx.rotate(Math.atan2(dy, dx));
+      ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-10, -20); ctx.lineTo(-3, 0); ctx.lineTo(-10, 20); ctx.closePath();
+      ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,14,26,.85)'; ctx.stroke(); ctx.fillStyle = '#ffcf7a'; ctx.fill();
+      ctx.restore();
     }
 
     drawSelection(ctx, project, t, date, loc, frame, S) {
