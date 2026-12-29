@@ -1,0 +1,467 @@
+// The big map. Stereographic view of the sky, like standing outside and turning your head.
+(function (SG) {
+  'use strict';
+  const { DEG, clamp, wrap360, dot, unit } = SG;
+  const D = window.SKY_DATA;
+
+  // ---------- unpack the catalogue ----------
+  const bytes = Uint8Array.from(atob(D.stars), (c) => c.charCodeAt(0));
+  const N = bytes.length / 8;
+  const sx = new Float32Array(N), sy = new Float32Array(N), sz = new Float32Array(N), smag = new Float32Array(N), shue = new Uint8Array(N);
+  const HUES = ['#a9c4ff', '#c4d6ff', '#e6edff', '#fff8ee', '#ffe9c4', '#ffd39a', '#ffb677'];
+  const hueOf = (bv) => (bv < -0.05 ? 0 : bv < 0.15 ? 1 : bv < 0.4 ? 2 : bv < 0.7 ? 3 : bv < 1.0 ? 4 : bv < 1.4 ? 5 : 6);
+  for (let i = 0; i < N; i++) {
+    const o = i * 8;
+    const ra = (((bytes[o] << 16) | (bytes[o + 1] << 8) | bytes[o + 2]) / 0xffffff) * 360;
+    const dec = (((bytes[o + 3] << 16) | (bytes[o + 4] << 8) | bytes[o + 5]) / 0xffffff) * 180 - 90;
+    const v = unit(ra, dec);
+    sx[i] = v[0]; sy[i] = v[1]; sz[i] = v[2];
+    smag[i] = bytes[o + 6] / 20 - 2;
+    shue[i] = hueOf(bytes[o + 7] / 80 - 0.5);
+  }
+  SG.stars = { N, x: sx, y: sy, z: sz, mag: smag, hue: shue, HUES };
+  SG.namedStars = D.labels.map(([i, name, bayer, con]) => ({
+    id: `star-${i}`, i, name: name || `${bayer} ${D.constellations[con]?.n || con}`, proper: !!name, con,
+    vec: [sx[i], sy[i], sz[i]], mag: smag[i], kind: 'star', plain: true,
+    ra: wrap360(Math.atan2(sy[i], sx[i]) / DEG) / 15, dec: Math.asin(sz[i]) / DEG,
+  }));
+  const CONS = Object.entries(D.constellations).map(([id, c]) => ({
+    id, name: c.n, nick: c.e, rank: c.r, v: unit(c.c[0], c.c[1]),
+    lines: c.l.map((l) => { const o = []; for (let i = 0; i < l.length; i += 2) o.push(unit(l[i], l[i + 1])); return o; }),
+  }));
+  SG.CONS = CONS;
+  const milky = [];
+  for (let i = 0; i < D.milkyWay.length; i += 3) milky.push([...unit(D.milkyWay[i], D.milkyWay[i + 1]), D.milkyWay[i + 2]]);
+
+  // ---------- small glow stamps ----------
+  const stamp = (size, stops) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const r = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    stops.forEach(([p, col]) => r.addColorStop(p, col));
+    g.fillStyle = r; g.fillRect(0, 0, size, size);
+    return c;
+  };
+  const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+  const glow = HUES.map((h) => stamp(64, [[0, '#ffffff'], [0.16, '#ffffff'], [0.24, rgba(h, 0.85)], [0.45, rgba(h, 0.18)], [1, rgba(h, 0)]]));
+  const mist = stamp(64, [[0, 'rgba(176,196,235,.55)'], [0.5, 'rgba(160,184,228,.2)'], [1, 'rgba(150,176,224,0)']]);
+  SG.glowFor = (hex) => (glowFor[hex] ||= stamp(96, [[0, '#ffffff'], [0.12, '#ffffff'], [0.2, rgba(hex, 0.95)], [0.42, rgba(hex, 0.22)], [1, rgba(hex, 0)]]));
+  const glowFor = {};
+  SG.rgba = rgba;
+
+  const BODY_LOOK = {
+    Sun: ['#fff3c4', 13], Moon: ['#f4f1e6', 11], Mercury: ['#d9cdbf', 3], Venus: ['#fff6df', 5], Mars: ['#ff9a6a', 4],
+    Jupiter: ['#ffe6bf', 5], Saturn: ['#f7d58f', 4], Uranus: ['#a9e6e4', 2.4], Neptune: ['#8fb0ff', 2.2],
+  };
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mixCol = (a, b, t) => a.map((x, i) => Math.round(lerp(x, b[i], t)));
+  const SKY = [ // sun altitude, straight up, horizon
+    [-18, [7, 12, 26], [16, 27, 48]],
+    [-12, [9, 18, 40], [30, 48, 82]],
+    [-6, [22, 42, 86], [120, 104, 116]],
+    [-1, [52, 92, 150], [236, 164, 118]],
+    [6, [74, 134, 202], [172, 208, 232]],
+    [20, [64, 134, 214], [170, 212, 240]],
+  ];
+  function skyColours(sun) {
+    if (sun <= SKY[0][0]) return SKY[0].slice(1);
+    for (let i = 1; i < SKY.length; i++) if (sun < SKY[i][0]) {
+      const t = (sun - SKY[i - 1][0]) / (SKY[i][0] - SKY[i - 1][0]);
+      return [mixCol(SKY[i - 1][1], SKY[i][1], t), mixCol(SKY[i - 1][2], SKY[i][2], t)];
+    }
+    return SKY[SKY.length - 1].slice(1);
+  }
+  SG.skyColours = skyColours;
+  const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  /** Faintest star the eye can pick out for a given Sun height. */
+  const twilightLimit = (sun) => (sun > -1 ? -3 : sun > -6 ? lerp(-3, 1.5, (-1 - sun) / 5) : sun > -12 ? lerp(1.5, 4.5, (-6 - sun) / 6) : sun > -17 ? lerp(4.5, 9, (-12 - sun) / 5) : 9);
+
+  const hills = (az) => 1.1 + 0.8 * Math.sin(az * 3 * DEG + 1) + 0.5 * Math.sin(az * 7 * DEG + 2.2) + 0.28 * Math.sin(az * 17 * DEG) + 0.16 * Math.sin(az * 41 * DEG + 0.6);
+
+  SG.SkyMap = class {
+    constructor(canvas, { onPick, onMove }) {
+      this.canvas = canvas; this.ctx = canvas.getContext('2d');
+      this.view = { az: 180, alt: 32, fov: 100 };
+      this.opts = { lines: true, names: true, sky: 6 };
+      this.onPick = onPick; this.onMove = onMove || (() => {});
+      this.state = null; this.hits = []; this.dirty = false; this.anim = null;
+      new ResizeObserver(() => this.resize()).observe(canvas);
+      this.resize(); this.bind();
+    }
+
+    resize() {
+      const r = this.canvas.getBoundingClientRect();
+      this.w = Math.max(1, r.width); this.h = Math.max(1, r.height);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
+      this.invalidate();
+    }
+    set(state) { this.state = state; this.invalidate(); }
+    invalidate() { if (!this.dirty) { this.dirty = true; requestAnimationFrame(() => { this.dirty = false; if (this.state) this.draw(); }); } }
+
+    get scale() { return Math.min(this.w, this.h) / (4 * Math.tan((this.view.fov * DEG) / 4)); }
+    clampView() {
+      const v = this.view;
+      v.fov = clamp(v.fov, 3, 195); v.alt = clamp(v.alt, 2, 90); v.az = wrap360(v.az);
+    }
+
+    /** Glide the view to a direction (respects reduced motion). */
+    goTo(target, ms = 700) {
+      const from = { ...this.view };
+      const to = { ...from, ...target };
+      const turn = ((to.az - from.az + 540) % 360) - 180;
+      cancelAnimationFrame(this.anim);
+      const land = () => { Object.assign(this.view, to); this.clampView(); this.invalidate(); this.onMove(); };
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return land();
+      const t0 = performance.now();
+      const tick = (now) => {
+        const k = clamp((now - t0) / ms, 0, 1);
+        const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
+        if (k >= 1) return land();
+        this.view.az = wrap360(from.az + turn * e);
+        this.view.alt = lerp(from.alt, to.alt, e);
+        this.view.fov = Math.exp(lerp(Math.log(from.fov), Math.log(to.fov), e));
+        this.clampView(); this.invalidate(); this.onMove();
+        this.anim = requestAnimationFrame(tick);
+      };
+      this.anim = requestAnimationFrame(tick);
+    }
+
+    bind() {
+      const c = this.canvas;
+      const pts = new Map();
+      let moved = 0, pinch = 0, lastTap = 0;
+      const pan = (dx, dy) => {
+        const k = 1 / this.scale / DEG;
+        this.view.az -= (dx * k) / Math.max(0.3, Math.cos(this.view.alt * DEG));
+        this.view.alt += dy * k;
+        this.clampView(); this.invalidate(); this.onMove();
+      };
+      const zoom = (f) => { this.view.fov *= f; this.clampView(); this.invalidate(); this.onMove(); };
+      this.zoomBy = (f) => this.goTo({ fov: clamp(this.view.fov * f, 3, 195) }, 250);
+      c.addEventListener('pointerdown', (e) => {
+        cancelAnimationFrame(this.anim);
+        c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pts.size === 1) moved = 0;
+        if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); moved = 99; }
+      });
+      c.addEventListener('pointermove', (e) => {
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        const dx = e.clientX - p[0], dy = e.clientY - p[1];
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) pan(dx, dy); }
+        else if (pts.size === 2) {
+          const [a, b] = [...pts.values()];
+          const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (pinch > 0 && d > 0) zoom(pinch / d);
+          pinch = d; pan(dx / 2, dy / 2);
+        }
+      });
+      const up = (e) => {
+        if (!pts.delete(e.pointerId) || e.type === 'pointercancel') return;
+        if (moved <= 6 && pts.size === 0) {
+          const r = c.getBoundingClientRect();
+          const now = performance.now();
+          if (now - lastTap < 320) { this.zoomBy(0.5); lastTap = 0; } else { lastTap = now; this.pick(e.clientX - r.left, e.clientY - r.top); }
+        }
+      };
+      c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+      c.addEventListener('wheel', (e) => { e.preventDefault(); cancelAnimationFrame(this.anim); zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0018)); }, { passive: false });
+      c.addEventListener('keydown', (e) => {
+        const s = this.view.fov * 0.12 * this.scale * DEG;
+        const k = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
+        if (k) pan(...k); else if (e.key === '+' || e.key === '=') this.zoomBy(0.7); else if (e.key === '-') this.zoomBy(1.4); else return;
+        e.preventDefault();
+      });
+    }
+
+    pick(x, y) {
+      let best = null;
+      for (const h of this.hits) {
+        const d = Math.hypot(h.x - x, h.y - y) - h.r;
+        if (d < 18 && (!best || d - h.pri * 6 < best.d)) best = { d: d - h.pri * 6, id: h.id };
+      }
+      this.onPick(best ? best.id : null);
+    }
+
+    draw() {
+      const { ctx, w, h, view, state, opts } = this;
+      const { date, loc, selected } = state;
+      const frame = SG.horizonFrame(date, loc);
+      const cam = SG.camera(view.az, view.alt, frame);
+      const S = this.scale, cx = w / 2, cy = h / 2;
+      const R = cam.r, U = cam.u, F = cam.f;
+      const hits = (this.hits = []);
+      const project = (v) => {
+        const k = 1 + dot(v, F);
+        if (k < 0.06) return null;
+        const q = (2 * S) / k;
+        return [cx + dot(v, R) * q, cy - dot(v, U) * q, k];
+      };
+      const on = (p, m = 20) => p && p[0] > -m && p[0] < w + m && p[1] > -m && p[1] < h + m;
+      const bodies = Object.fromEntries(SG.BODIES.map((b) => [b, SG.bodyVector(b, date, loc)]));
+      const sunAlt = SG.altAz(bodies.Sun.v, frame).alt;
+
+      // ---- sky colour ----
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const [zen, hor] = skyColours(sunAlt);
+      const a = view.alt * DEG;
+      const hr = (2 / Math.sin(a)) * S;
+      if (hr < 60000) {
+        const zy = cy - 2 * Math.tan((Math.PI / 2 - a) / 2) * S;
+        const hy = cy - (2 / Math.tan(a)) * S;
+        const g = ctx.createRadialGradient(cx, zy, 0, cx, hy, hr);
+        g.addColorStop(0, css(zen)); g.addColorStop(0.55, css(mixCol(zen, hor, 0.22))); g.addColorStop(0.86, css(mixCol(zen, hor, 0.62))); g.addColorStop(1, css(hor));
+        ctx.fillStyle = g;
+      } else ctx.fillStyle = css(mixCol(zen, hor, clamp(1 - view.alt / 45, 0, 1) * 0.6));
+      ctx.fillRect(0, 0, w, h);
+
+      // Fewer stars in the wide view so the shapes stay readable; more as you zoom in, as a telescope would.
+      const eye = Math.min(opts.sky, twilightLimit(sunAlt));
+      const reach = view.fov > 90 ? 5.3 : view.fov > 45 ? 6 : view.fov > 20 ? 7 : 8.2;
+      const limit = view.fov > 45 ? Math.min(eye, reach) : Math.min(twilightLimit(sunAlt), reach);
+      const dark = clamp((-sunAlt - 5) / 9, 0, 1);
+
+      // ---- Milky Way ----
+      if (dark > 0.3 && opts.sky > 4.6) {
+        ctx.globalCompositeOperation = 'lighter';
+        const strength = (opts.sky > 5.5 ? 0.115 : 0.05) * dark;
+        for (const m of milky) {
+          const p = project(m);
+          if (!p) continue;
+          const r = (2 * S * 5.2 * DEG) / p[2];
+          if (!on(p, r)) continue;
+          ctx.globalAlpha = strength * m[3] * 0.5;
+          ctx.drawImage(mist, p[0] - r, p[1] - r, 2 * r, 2 * r);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+      }
+
+      // ---- constellation lines ----
+      const selCon = selected?.con ? new Set([selected.con, ...(selected.also || [])]) : null;
+      if ((opts.lines || selCon) && dark > 0) {
+        ctx.lineCap = 'round';
+        for (const c of CONS) {
+          const hot = selCon?.has(c.id);
+          if (!opts.lines && !hot) continue;
+          ctx.strokeStyle = hot ? `rgba(255,205,120,${0.85 * dark})` : `rgba(142,174,226,${(c.rank === 1 ? 0.36 : 0.22) * dark})`;
+          ctx.lineWidth = hot ? 1.8 : 1;
+          ctx.beginPath();
+          for (const line of c.lines) {
+            let prev = null;
+            for (const v of line) {
+              const p = project(v);
+              if (prev && p && prev[2] > 0.2 && p[2] > 0.2) {
+                const dx = p[0] - prev[0], dy = p[1] - prev[1], len = Math.hypot(dx, dy);
+                if (len > 12 && len < 4000) {
+                  const q = 5 / len;
+                  ctx.moveTo(prev[0] + dx * q, prev[1] + dy * q); ctx.lineTo(p[0] - dx * q, p[1] - dy * q);
+                }
+              }
+              prev = p;
+            }
+          }
+          ctx.stroke();
+        }
+      }
+
+      // ---- stars ----
+      const boost = view.fov < 45 ? 1.25 : 1;
+      for (let i = 0; i < N; i++) {
+        const m = smag[i];
+        if (m > limit) break;
+        const k = 1 + sx[i] * F[0] + sy[i] * F[1] + sz[i] * F[2];
+        if (k < 0.1) continue;
+        const q = (2 * S) / k;
+        const x = cx + (sx[i] * R[0] + sy[i] * R[1] + sz[i] * R[2]) * q;
+        if (x < -8 || x > w + 8) continue;
+        const y = cy - (sx[i] * U[0] + sy[i] * U[1] + sz[i] * U[2]) * q;
+        if (y < -8 || y > h + 8) continue;
+        const fade = clamp((limit - m) * 0.9 + 0.22, 0, 1);
+        const r = clamp((5.4 - m) * 0.46 + 0.55, 0.55, 4.6) * boost;
+        if (r > 1.15) {
+          const d = r * 3.4;
+          ctx.globalAlpha = fade;
+          ctx.drawImage(glow[shue[i]], x - d, y - d, 2 * d, 2 * d);
+        } else {
+          ctx.globalAlpha = fade * 0.85;
+          ctx.fillStyle = HUES[shue[i]];
+          ctx.fillRect(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // Labels avoid each other; the important ones go first.
+      const boxes = [];
+      const free = (b) => !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+      const label = (text, x, y, { size = 13, color = '#dfe8f7', weight = 400, center = false, gap = 9, force = false, spacing = '0px' } = {}) => {
+        ctx.font = `${weight} ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+        ctx.letterSpacing = spacing;
+        const tw = ctx.measureText(text).width;
+        const spots = center ? [[x - tw / 2, y]] : [[x + gap, y + size * 0.35], [x - gap - tw, y + size * 0.35], [x - tw / 2, y + gap + size], [x - tw / 2, y - gap]];
+        for (const [lx, ly] of spots) {
+          const b = [lx - 3, ly - size, lx + tw + 3, ly + 4];
+          if (!force && (!free(b) || b[0] < 0 || b[2] > w)) continue;
+          boxes.push(b);
+          ctx.lineWidth = 3; ctx.strokeStyle = css(mixCol(zen, [4, 8, 18], 0.4), 0.75); ctx.lineJoin = 'round';
+          ctx.strokeText(text, lx, ly);
+          ctx.fillStyle = color; ctx.fillText(text, lx, ly);
+          ctx.letterSpacing = '0px';
+          return true;
+        }
+        ctx.letterSpacing = '0px';
+        return false;
+      };
+      const above = (v) => dot(v, frame.z) > 0.012;
+
+      // ---- Sun, Moon and planets ----
+      for (const b of SG.BODIES) {
+        const { v, dist } = bodies[b];
+        const p = project(v);
+        if (!on(p, 60) || !above(v)) continue;
+        if (b === 'Neptune' || b === 'Uranus') { if (view.fov > 70 && selected?.body !== b) continue; if (dark < 0.7) continue; }
+        else if (b !== 'Sun' && b !== 'Moon' && sunAlt > (b === 'Venus' ? 0 : -3)) continue;
+        const [col, base] = BODY_LOOK[b];
+        const real = SG.angularRadius(b, dist) / 60 * DEG * S;
+        const r = Math.max(base, real);
+        if (b === 'Moon') this.drawMoon(p, r, bodies, R, U, F, sunAlt);
+        else {
+          const d = r * (b === 'Sun' ? 5 : 3.6);
+          ctx.drawImage(SG.glowFor(col), p[0] - d, p[1] - d, 2 * d, 2 * d);
+          if (b === 'Saturn') {
+            ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2, r * 0.6, -0.35, 0, 7); ctx.stroke();
+          }
+        }
+        label(b === 'Moon' ? 'Moon' : b, p[0], p[1], { size: 15, weight: 700, color: b === 'Sun' ? '#7a3b00' : '#fff1d6', gap: r + (selected?.body === b ? 16 : 8) });
+        hits.push({ x: p[0], y: p[1], r, pri: 3, id: b === 'Sun' ? 'sun' : b.toLowerCase() });
+      }
+
+      // ---- telescope targets ----
+      if (dark > 0.35) {
+        for (const t of SG.TARGETS) {
+          if (t.body || t.kind === 'constellation' || t.kind === 'star') continue;
+          if (view.fov > 70 && t.prio < 7 && t !== selected) continue;
+          const v = (t.vec ||= unit(t.ra * 15, t.dec));
+          const p = project(v);
+          if (!on(p) || !above(v)) continue;
+          const real = ((t.size || 0) / 120) * DEG * S;
+          const r = clamp(real, 6, 60);
+          if (t.kind !== 'double') {
+            ctx.strokeStyle = 'rgba(150,226,214,.75)'; ctx.lineWidth = 1.2;
+            ctx.setLineDash(t.kind === 'cluster' ? [2.5, 2.5] : []);
+            ctx.beginPath();
+            if (t.kind === 'galaxy') ctx.ellipse(p[0], p[1], r, r * 0.45, -0.5, 0, 7); else ctx.arc(p[0], p[1], r, 0, 7);
+            ctx.stroke(); ctx.setLineDash([]);
+          } else {
+            ctx.strokeStyle = 'rgba(255,214,150,.7)'; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.stroke();
+          }
+          if (view.fov < 125) label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 });
+          hits.push({ x: p[0], y: p[1], r, pri: 2, id: t.id });
+        }
+      }
+
+      // ---- star names ----
+      const nameLimit = Math.min(limit - 0.5, view.fov > 110 ? 1.3 : view.fov > 70 ? 1.9 : view.fov > 40 ? 2.8 : view.fov > 20 ? 4 : 6);
+      for (const s of SG.namedStars) {
+        if (s.mag > Math.max(nameLimit, 3.5) && s !== selected) break;
+        const p = project(s.vec);
+        if (!on(p) || !above(s.vec)) continue;
+        if (s.mag <= nameLimit && (s.proper || view.fov < 25)) label(s.name, p[0], p[1], { size: 12, color: '#c3d1e8', gap: 7 });
+        if (s.mag <= limit) hits.push({ x: p[0], y: p[1], r: 2, pri: s.mag < 2 ? 1 : 0, id: s.id });
+      }
+
+      // ---- constellation names ----
+      if (opts.names && dark > 0.35) {
+        for (const c of CONS) {
+          const hot = selCon?.has(c.id);
+          if (!hot && (c.rank > 1 && view.fov > 75 || c.rank > 2 && view.fov > 45)) continue;
+          const p = project(c.v);
+          if (!on(p) || !above(c.v)) continue;
+          if (label(c.name, p[0], p[1], { size: hot ? 15 : 13, color: hot ? '#ffd58c' : '#8fa8d2', center: true, spacing: '1.5px' })) {
+            const t = SG.TARGETS.find((x) => x.con === c.id);
+            hits.push({ x: p[0], y: p[1], r: 14, pri: -1, id: t ? t.id : `con-${c.id}` });
+          }
+        }
+      }
+
+      this.drawGround(ctx, project, frame, sunAlt, label);
+      if (selected) this.drawSelection(ctx, project, selected, date, loc, frame, S);
+    }
+
+    drawMoon(p, r, bodies, R, U, F, sunAlt) {
+      const { ctx } = this;
+      const m = bodies.Moon, s = bodies.Sun;
+      // The Sun is so far away that its direction from the Moon is nearly its direction from us.
+      const g = [0, 1, 2].map((i) => s.v[i] * s.dist - m.v[i] * m.dist);
+      const l = Math.hypot(...g);
+      const sd = g.map((x) => x / l);
+      const lx = dot(sd, R), ly = dot(sd, U), lz = -dot(sd, m.v);
+      if (sunAlt < 0) { const d = r * 4.5; ctx.globalAlpha = 0.35; ctx.drawImage(mist, p[0] - d, p[1] - d, 2 * d, 2 * d); ctx.globalAlpha = 1; }
+      ctx.save();
+      ctx.translate(p[0], p[1]); ctx.rotate(Math.atan2(-ly, lx));
+      ctx.fillStyle = sunAlt > -4 ? 'rgba(120,150,190,.35)' : '#2b3345';
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+      ctx.fillStyle = '#f7f3e6';
+      SG.phasePath(ctx, r, lz); ctx.fill();
+      ctx.restore();
+    }
+
+    drawGround(ctx, project, frame, sunAlt, label) {
+      const { w, h, view, scale: S } = this;
+      const spanV = (h / 2 / S) / DEG;
+      if (view.alt - spanV * 1.2 > 6 && view.fov < 60) return;
+      const point = (az, alt) => {
+        const a = az * DEG, e = alt * DEG;
+        const n = Math.cos(e) * Math.cos(a), wst = -Math.cos(e) * Math.sin(a), z = Math.sin(e);
+        return project([0, 1, 2].map((i) => n * frame.n[i] + wst * frame.w[i] + z * frame.z[i]));
+      };
+      const step = view.fov < 40 ? 0.25 : 1;
+      const day = clamp((sunAlt + 8) / 12, 0, 1);
+      const layer = (lift, colour) => {
+        ctx.fillStyle = colour;
+        ctx.beginPath(); ctx.rect(-10, -10, w + 20, h + 20);
+        let started = false;
+        for (let d = -180; d <= 180; d += step) {
+          const az = view.az + d;
+          const p = point(az, (hills(az + lift * 60) * 0.7 + lift * 0.9));
+          if (!p) continue;
+          if (started) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); started = true; }
+        }
+        ctx.closePath(); ctx.fill('evenodd');
+      };
+      layer(0.9, css(mixCol([14, 24, 40], [70, 104, 104], day)));
+      layer(0, css(mixCol([6, 11, 20], [40, 64, 56], day)));
+      ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((t, i) => {
+        const p = point(i * 45, view.fov > 150 ? -4.5 : -2.6);
+        if (!p || p[2] < 0.25) return;
+        const x = p[0], y = clamp(p[1], 18, h - (w < 620 ? 62 : 8));
+        if (x < 8 || x > w - 8 || p[1] > h + 60) return;
+        label(t, x, y, { size: t.length === 1 ? 18 : 13, weight: 700, color: t.length === 1 ? '#ffd58c' : '#b9a47a', center: true, force: true });
+      });
+    }
+
+    drawSelection(ctx, project, t, date, loc, frame, S) {
+      if (t.kind === 'constellation') return;
+      const v = SG.vectorOf(t, date, loc);
+      if (dot(v, frame.z) < 0) return;
+      const p = project(v);
+      if (!p) return;
+      const r = clamp(((t.size || 0) / 120) * DEG * S + 8, 17, 90);
+      ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(p[0], p[1], r, i * Math.PI / 2 + 0.35, (i + 1) * Math.PI / 2 - 0.35); ctx.stroke(); }
+    }
+  };
+
+  /** Outline of the lit part of a ball. The Sun is towards +x; lz is how much it shines from our side (-1..1). */
+  SG.phasePath = (ctx, r, lz, squash = 1) => {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, r * squash, 0, -Math.PI / 2, Math.PI / 2);
+    ctx.ellipse(0, 0, Math.abs(lz) * r, r * squash, 0, Math.PI / 2, -Math.PI / 2, lz < 0);
+    ctx.closePath();
+  };
+})(window.SG = window.SG || {});
