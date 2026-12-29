@@ -28,12 +28,14 @@
     <div id="lists">
       <nav class="tabs" role="tablist">
         <button role="tab" id="tab-tonight" aria-controls="view-tonight" aria-selected="true" type="button">Tonight</button>
-        <button role="tab" id="tab-year" aria-controls="view-year" aria-selected="false" tabindex="-1" type="button">Through the year</button>
+        <button role="tab" id="tab-year" aria-controls="view-year" aria-selected="false" tabindex="-1" type="button">Year</button>
         <button role="tab" id="tab-soon" aria-controls="view-soon" aria-selected="false" tabindex="-1" type="button">Coming up</button>
+        <button role="tab" id="tab-deep" aria-controls="view-deep" aria-selected="false" tabindex="-1" type="button">Deep space</button>
       </nav>
       <section id="view-tonight" role="tabpanel" aria-labelledby="tab-tonight"></section>
       <section id="view-year" role="tabpanel" aria-labelledby="tab-year" hidden></section>
       <section id="view-soon" role="tabpanel" aria-labelledby="tab-soon" hidden></section>
+      <section id="view-deep" role="tabpanel" aria-labelledby="tab-deep" hidden></section>
     </div>
   </aside>
 
@@ -45,6 +47,7 @@
       <button type="button" id="wholeBtn">Whole sky</button>
     </div>
     <div class="zoom" role="group" aria-label="Zoom"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button></div>
+    <button type="button" id="deepBtn" class="deepbtn" aria-pressed="false" title="Show black holes, pulsars and more on the map" aria-label="Show deep space on the map"><canvas width="60" height="60" aria-hidden="true"></canvas></button>
   </main>
 
   <section class="time" aria-label="Date and time">
@@ -104,8 +107,10 @@
 <script src="js/astro.js"></script>
 <script src="js/places.js"></script>
 <script src="js/catalog.js"></script>
+<script src="js/deep.js"></script>
 <script src="js/skymap.js"></script>
 <script src="js/eyepiece.js"></script>
+<script src="js/deepview.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
     get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(`stargazer.${k}`)) }; } catch { return { ...d }; } },
     set(k, v) { try { localStorage.setItem(`stargazer.${k}`, JSON.stringify(v)); } catch { /* private mode: just forget */ } },
   };
-  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false });
+  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false });
   const saved = store.get('place', {});
   let loc = Number.isFinite(saved.lat) && saved.tz ? saved : SG.guessPlace();
 
@@ -47,7 +47,7 @@
 
   // ---------- map ----------
   const map = new SG.SkyMap($('map'), { onPick: (id) => (id ? select(id, { fly: false }) : select(null)) });
-  Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: +opts.sky });
+  Object.assign(map.opts, { lines: opts.lines, names: opts.names, sky: +opts.sky, deep: opts.deep });
 
   // ---------- time ----------
   function setTime(ms, { live = false } = {}) {
@@ -238,6 +238,7 @@
   // ---------- choosing something ----------
   function select(id, { fly = true, jump = false } = {}) {
     const t = id ? lookup(id) : null;
+    if (t !== S.sel) leaveArt();
     if (!t) { S.sel = null; $('detail').hidden = true; $('lists').hidden = false; $('panel').scrollTop = S.listScroll || 0; draw(); return; }
     if (!S.sel) S.listScroll = $('panel').scrollTop;
     const fresh = S.sel !== t;
@@ -262,7 +263,22 @@
   }
 
   // ---------- one object ----------
-  let ui = {};
+  let ui = {}, art = null;
+  function leaveArt() { art?.stop(); art = null; SG.stopSound(); }
+  const spotText = (t) => t.spotText || { yes: 'You can spot it', near: 'Something beside it is visible', no: 'Invisible, but you can point at it' }[t.spot];
+  function deepParts(t) {
+    art?.stop();
+    art = SG.deepArt(t);
+    const parts = [el('p', { class: `spot ${t.spot}` }, spotText(t))];
+    if (art) parts.push(el('div', { class: 'art' }, art.canvas, el('p', {}, art.caption)));
+    if (t.hz) {
+      const rate = t.hz >= 1 ? `It turns ${t.hz >= 10 ? Math.round(t.hz) : t.hz.toFixed(1)} times every second.` : `One turn takes ${(1 / t.hz).toFixed(1)} seconds.`;
+      const b = el('button', { class: 'btn sound', type: 'button', 'aria-pressed': false }, 'Listen to it spin');
+      b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; on ? SG.playPulse(t.hz) : SG.stopSound(); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Stop the sound' : 'Listen to it spin'; });
+      parts.push(el('p', {}, rate, ' ', el('span', { class: 'muted' }, 'One click for every turn, at its true speed.')), b);
+    }
+    return parts;
+  }
   const seeWell = (m) => (m.late ? 'only late at night or before dawn' : ['not up in the dark evening', 'low in the evening', 'good in the evening', 'high in the evening'][m.level]);
   function buildDetail(t) {
     ui = {};
@@ -273,7 +289,8 @@
       return;
     }
     ui.now = el('div', { class: 'now' });
-    const kids = [back, el('h2', {}, t.name), el('p', { class: 'kind' }, [t.kind === 'constellation' && t.plain ? 'Constellation' : SG.KIND_LABEL[t.kind], t.alt].filter(Boolean).join(' · ')), ui.now];
+    const kids = [back, el('h2', {}, t.name), el('p', { class: 'kind' }, [t.label || (t.kind === 'constellation' && t.plain ? 'Constellation' : SG.KIND_LABEL[t.kind]), t.alt].filter(Boolean).join(' · ')), ui.now];
+    if (t.deep) kids.push(...deepParts(t));
 
     if (t.kind !== 'constellation') {
       ui.canvas = el('canvas', { width: 680, height: 680, role: 'img', 'aria-label': `${t.name} as it looks in the eyepiece` });
@@ -283,7 +300,7 @@
       ui.zoom.addEventListener('input', () => { S.field = max * (min / max) ** (ui.zoom.value / 100); drawScope(); });
       ui.cap = el('p', { class: 'cap' });
       ui.tog = el('button', { class: 'tog', type: 'button', on: { click: () => { S.labels = !S.labels; drawScope(); } } });
-      kids.push(el('div', { class: 'scope' }, el('h3', {}, 'In your telescope'), ui.canvas, el('label', {}, 'Whole view', ui.zoom, 'Closer'), ui.cap, ['moon', 'jupiter', 'saturn', 'm31', 'm42', 'm81', 'mizar'].includes(t.id) ? ui.tog : null));
+      kids.push(el('div', { class: 'scope' }, el('h3', {}, t.kind === 'hidden' ? 'Where to point your telescope' : 'In your telescope'), ui.canvas, el('label', {}, 'Whole view', ui.zoom, 'Closer'), ui.cap, ['moon', 'jupiter', 'saturn', 'm31', 'm42', 'm81', 'mizar'].includes(t.id) ? ui.tog : null));
     }
     if (t.see) kids.push(el('h3', {}, 'What you will see'), el('p', {}, t.see));
     if (t.id === 'moon') { ui.craters = el('p'); kids.push(el('h3', {}, 'On the shadow line right now'), ui.craters); }
@@ -301,8 +318,8 @@
     const con = t.con && t.kind === 'star' ? SG.CONS.find((c) => c.id === t.con) : null;
     const facts = [
       con && ['Constellation', con.name], t.dist && ['Distance', t.dist],
-      t.level && ['How hard', ['', 'Easy', 'Takes a little patience', 'A real challenge'][t.level]],
-      t.gear && ['You need', t.gear === 'scope' ? 'The telescope' : 'Just your eyes'],
+      t.level && t.spot !== 'no' && ['How hard', ['', 'Easy', 'Takes a little patience', 'A real challenge'][t.level]],
+      t.gear && t.kind !== 'hidden' && ['You need', t.gear === 'scope' ? 'The telescope' : 'Just your eyes'],
       t.plain && t.mag != null && ['Brightness', t.mag < 1.5 ? 'One of the brightest stars' : t.mag < 3 ? 'Easy to see, even in town' : t.mag < 4.5 ? 'Visible from a darker spot' : 'Faint: use the telescope'],
     ].filter(Boolean);
     if (facts.length) kids.push(el('h3', {}, 'Good to know'), el('dl', { class: 'facts' }, ...facts.flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])));
@@ -369,6 +386,7 @@
     const c = el('canvas', { width: 112, height: 112, 'aria-hidden': 'true' });
     S.thumbs.push(() => {
       if (t.kind === 'constellation') return drawFigure(c, t);
+      if (t.kind === 'hidden') return SG.deepGlyph(c.getContext('2d'), t, 56, 56, 38);
       const v = SG.visibility(t, night(), loc);
       const f = { moon: 36, saturn: 1.7, jupiter: 5, mars: 0.6, venus: 0.9, m45: 110, m44: 80, coathanger: 110, albireo: 2, mizar: 1.2, almach: 0.8, epslyr: 9, corcaroli: 1.2, iotacnc: 2, m57: 3.2, m27: 14, m31: 90 }[t.id] || (t.size ? clamp(t.size * 1.3, 12, 90) : t.kind === 'planet' ? 0.4 : 20);
       SG.drawEyepiece(c, { target: t, date: v ? v.best : now(), loc, field: f, flip: 'none', mini: true });
@@ -392,6 +410,26 @@
     for (const l of pts) { g.beginPath(); l.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] - cx) * k, (p[1] - cy) * k)); g.stroke(); }
     for (const p of pts.flat()) { g.beginPath(); g.arc((p[0] - cx) * k, (p[1] - cy) * k, 3, 0, 7); g.fill(); }
   }
+
+  function glyph(t) {
+    const c = el('canvas', { width: 112, height: 112, 'aria-hidden': 'true' });
+    SG.deepGlyph(c.getContext('2d'), t, 56, 56, 38);
+    return c;
+  }
+  function listDeep() {
+    const box = $('view-deep'), n = night();
+    if (!opts.deep) setDeep(true);
+    const neverUp = (t) => Math.abs(loc.lat - t.dec) > 89;
+    box.replaceChildren(
+      el('div', { class: 'lead' }, el('h2', {}, 'The really strange stuff'), el('p', {}, 'Black holes, dead stars and exploding ones, each at its true place in the sky. Most are too faint for any small telescope, but you can still point at them and know what is there.')),
+      el('p', { class: 'key' }, el('span', { class: 'spot yes' }, 'You can spot it'), el('span', { class: 'spot near' }, 'Partly visible'), el('span', { class: 'spot no' }, 'Invisible, just point')),
+      ...SG.DEEP_GROUPS.flatMap(([k, title]) => {
+        const rows = SG.DEEP.filter((t) => t.label === k).map((t) => ({ t, v: SG.visibility(t, n, loc) })).sort((a, b) => !!b.v - !!a.v);
+        return [el('h3', { class: 'group' }, title), el('ul', { class: 'items' }, ...rows.map(({ t, v }) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: () => select(t.id, { jump: true }) } }, glyph(t),
+          el('div', {}, el('b', {}, t.name), el('span', {}, t.tag), el('span', { class: `spot ${t.spot}` }, spotText(t)), el('span', { class: v ? 'when' : '' }, v ? `Best at ${hm(v.best)}, ${SG.compass(v.az)}` : neverUp(t) ? 'Never rises where you are' : `Not up in the dark ${isTonight() ? 'tonight' : 'that night'}`))))))];
+      }));
+  }
+  function setDeep(on) { opts.deep = map.opts.deep = on; store.set('settings', opts); $('deepBtn').setAttribute('aria-pressed', on); map.invalidate(); }
 
   const item = (t, line, when) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: () => { select(t.id, { jump: !!when }); } } }, thumb(t), el('div', {}, el('b', {}, t.name), line ? el('span', {}, line) : null, when ? el('span', { class: 'when' }, when) : null)));
 
@@ -427,12 +465,12 @@
     const show = () => {
       const q = find.value.trim().toLowerCase();
       if (q) {
-        const all = [...SG.TARGETS, ...SG.namedStars.filter((s) => s.proper && !SG.TARGETS.some((t) => t.name === s.name)), ...SG.CONS.filter((c) => !SG.TARGETS.some((t) => t.con === c.id && t.name.startsWith(c.name))).map((c) => lookup(`con-${c.id}`))];
-        const hits = all.filter((t) => `${t.name} ${t.alt || ''}`.toLowerCase().includes(q)).sort((a, b) => b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)).slice(0, 14);
+        const all = [...SG.TARGETS, ...SG.DEEP.filter((t) => t.spot !== 'yes'), ...SG.namedStars.filter((s) => s.proper && !SG.TARGETS.some((t) => t.name === s.name)), ...SG.CONS.filter((c) => !SG.TARGETS.some((t) => t.con === c.id && t.name.startsWith(c.name))).map((c) => lookup(`con-${c.id}`))];
+        const hits = all.filter((t) => `${t.name} ${t.alt || ''} ${t.label || ''}`.toLowerCase().includes(q)).sort((a, b) => b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)).slice(0, 14);
         out.replaceChildren(hits.length ? el('ul', { class: 'items' }, ...hits.map((t) => { const v = SG.visibility(t, n, loc); return item(t, t.tag || t.alt || SG.KIND_LABEL[t.kind], v ? `Best at ${hm(v.best)}, ${SG.compass(v.az)}` : ''); })) : el('p', { class: 'group muted' }, 'Nothing found with that name.'));
       } else {
         const groups = [['This evening', seen.filter((x) => x.v.evening).slice(0, 16)], ['For night owls and early birds', seen.filter((x) => !x.v.evening).slice(0, 12)]];
-        out.replaceChildren(...groups.filter((g) => g[1].length).flatMap(([h, l]) => [el('h3', { class: 'group' }, h), el('ul', { class: 'items' }, ...l.map(({ t, v }) => item(t, t.tag, `Best at ${hm(v.best)}, ${SG.compass(v.az)}`)))]), ...(seen.length ? [] : [el('p', { class: 'group muted' }, 'It does not get dark enough on this night. Try the “Through the year” tab.')]));
+        out.replaceChildren(...groups.filter((g) => g[1].length).flatMap(([h, l]) => [el('h3', { class: 'group' }, h), el('ul', { class: 'items' }, ...l.map(({ t, v }) => item(t, t.tag, `Best at ${hm(v.best)}, ${SG.compass(v.az)}`)))]), ...(seen.length ? [] : [el('p', { class: 'group muted' }, 'It does not get dark enough on this night. Try the “Year” tab.')]));
       }
       runThumbs();
     };
@@ -496,18 +534,18 @@
     setTimeout(go, 30);
   }
 
+  const TABS = ['tonight', 'year', 'soon', 'deep'];
   let tab = 'tonight';
-  const refreshLists = () => ({ tonight: listTonight, year: listYear, soon: listSoon })[tab]();
+  const refreshLists = () => ({ tonight: listTonight, year: listYear, soon: listSoon, deep: listDeep })[tab]();
   function openTab(name) {
     tab = name;
-    for (const n of ['tonight', 'year', 'soon']) { $(`tab-${n}`).setAttribute('aria-selected', n === name); $(`tab-${n}`).tabIndex = n === name ? 0 : -1; $(`view-${n}`).hidden = n !== name; }
+    for (const n of TABS) { $(`tab-${n}`).setAttribute('aria-selected', n === name); $(`tab-${n}`).tabIndex = n === name ? 0 : -1; $(`view-${n}`).hidden = n !== name; }
     $('panel').scrollTop = 0;
     refreshLists();
   }
-  const TABS = ['tonight', 'year', 'soon'];
   TABS.forEach((n, i) => {
     $(`tab-${n}`).addEventListener('click', () => openTab(n));
-    $(`tab-${n}`).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: 2 }[e.key]; if (d) { const m = TABS[(i + d) % 3]; openTab(m); $(`tab-${m}`).focus(); } });
+    $(`tab-${n}`).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: 3 }[e.key]; if (d) { const m = TABS[(i + d) % 4]; openTab(m); $(`tab-${m}`).focus(); } });
   });
 
   // ---------- location ----------
@@ -574,7 +612,7 @@
     $('optLines').checked = opts.lines; $('optNames').checked = opts.names;
     $('setDlg').showModal();
   });
-  $('magIn').addEventListener('input', () => { opts.mag = +$('magIn').value; $('magText').textContent = `${opts.mag}×`; if (S.sel) buildDetail(S.sel); save(); });
+  $('magIn').addEventListener('input', () => { opts.mag = +$('magIn').value; $('magText').textContent = `${opts.mag}×`; if (S.sel) { SG.stopSound(); buildDetail(S.sel); } save(); });
   document.querySelectorAll('[name=flip]').forEach((r) => r.addEventListener('change', () => { opts.flip = r.value; save(); }));
   document.querySelectorAll('[name=sky]').forEach((r) => r.addEventListener('change', () => { opts.sky = +r.value; save(); }));
   $('optLines').addEventListener('change', (e) => { opts.lines = e.target.checked; save(); });
@@ -587,6 +625,9 @@
   document.querySelectorAll('[data-az]').forEach((b) => b.addEventListener('click', () => map.goTo({ az: +b.dataset.az, alt: 32, fov: 100 })));
   $('wholeBtn').addEventListener('click', () => map.goTo({ az: 180, alt: 90, fov: 192 }));
   $('zin').addEventListener('click', () => map.zoomBy(0.65)); $('zout').addEventListener('click', () => map.zoomBy(1.5));
+  SG.deepGlyph(document.querySelector('#deepBtn canvas').getContext('2d'), SG.byId.cygx1, 30, 30, 26);
+  $('deepBtn').setAttribute('aria-pressed', opts.deep);
+  $('deepBtn').addEventListener('click', () => setDeep(!opts.deep));
   $('prevDay').addEventListener('click', () => { stop(); stepDay(-1); }); $('nextDay').addEventListener('click', () => { stop(); stepDay(1); });
   $('dateIn').addEventListener('change', (e) => {
     const [y, m, d] = e.target.value.split('-').map(Number);

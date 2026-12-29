@@ -152,22 +152,21 @@
     const need = needs(t);
     if (n.darkest > need.sun) return null;
     const late = fromLocal(n.key.y, n.key.m, n.key.d, 22, 0, loc.tz).getTime();
-    let best = null, first = null, last = null, v = null, vAt = -Infinity;
+    let best = null, run = null, v = null, vAt = -Infinity; // run: the unbroken stretch it is well placed in
     for (const s of n.samples) {
       if (!v || (t.body && s.t - vAt > HOUR)) { v = vectorOf(t, new Date(s.t), loc); vAt = s.t; }
-      if (s.sun > need.sun) continue;
-      const p = altAz(v, s.frame);
-      if (p.alt < need.alt) continue;
-      first ??= s.t; last = s.t;
+      const p = s.sun > need.sun ? null : altAz(v, s.frame);
+      if (!p || p.alt < need.alt) { run = null; continue; }
+      run ||= { from: s.t }; run.to = s.t;
       // Prefer high, but lean towards bedtime-friendly hours.
       const lateness = clamp((s.t - late) / (8 * HOUR), 0, 1);
       const q = Math.sin(Math.min(p.alt, 65) * DEG) * (1 - 0.55 * lateness);
-      if (!best || q > best.q + 1e-4) best = { q, t: s.t, alt: p.alt, az: p.az, moon: s.moon };
+      if (!best || q > best.q + 1e-4) best = { q, t: s.t, alt: p.alt, az: p.az, moon: s.moon, run };
     }
     if (!best) return null;
     const moonGlare = FAINT.has(t.kind) && best.moon > 0 ? n.moonLit : 0;
     return {
-      from: new Date(first), to: new Date(last), best: new Date(best.t), alt: best.alt, az: best.az,
+      from: new Date(best.run.from), to: new Date(best.run.to), best: new Date(best.t), alt: best.alt, az: best.az,
       evening: best.t <= late + 0.5 * HOUR, moonGlare,
       score: best.q * (t.prio || 5) * (1 - (t.kind === 'cluster' ? 0.35 : 0.6) * moonGlare),
     };
