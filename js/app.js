@@ -18,7 +18,7 @@
     get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(`stargazer.${k}`)) }; } catch { return { ...d }; } },
     set(k, v) { try { localStorage.setItem(`stargazer.${k}`, JSON.stringify(v)); } catch { /* private mode: just forget */ } },
   };
-  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false, apt: 90, phone: '', clouds: false, finder: '', fflip: 'rot' });
+  const opts = store.get('settings', { mag: 50, flip: 'none', sky: 5.2, lines: true, names: true, red: false, deep: false, apt: 90, phone: '', clouds: false, finder: '', fflip: 'rot', flipAsked: false });
   if (store.get('settings', {}).skyByHand !== true) opts.sky = 'auto';
   const saved = store.get('place', {});
   let loc = Number.isFinite(saved.lat) && saved.tz ? saved : SG.guessPlace();
@@ -753,7 +753,7 @@
   });
   $('optDeep').addEventListener('change', (e) => setDeep(e.target.checked));
   $('magIn').addEventListener('input', () => { opts.mag = +$('magIn').value; $('magText').textContent = `${opts.mag}×`; if (S.sel) { SG.stopSound(); buildDetail(S.sel); } save(); });
-  document.querySelectorAll('[name=flip]').forEach((r) => r.addEventListener('change', () => { opts.flip = r.value; save(); }));
+  document.querySelectorAll('[name=flip]').forEach((r) => r.addEventListener('change', () => { opts.flip = r.value; opts.flipAsked = true; save(); }));
   document.querySelectorAll('[name=sky]').forEach((r) => r.addEventListener('change', () => { opts.sky = r.value; opts.skyByHand = r.value !== 'auto'; save(); }));
   $('aptIn').addEventListener('change', (e) => { const v = +e.target.value; if (v >= 30 && v <= 500) { opts.apt = v; save(); } else e.target.value = opts.apt; });
   $('optLines').addEventListener('change', (e) => { opts.lines = e.target.checked; save(); });
@@ -820,12 +820,19 @@
     };
     const pick = (v) => () => { opts.finder = v; save(); G.asking = v === 'scope'; G.way = null; drawFinder(); };
     const pickFlip = (v) => () => { opts.fflip = v; save(); G.asking = false; drawFinder(); };
+    const pickView = (v) => () => { opts.flip = v; opts.flipAsked = true; save(); drawFinder(); };
     if (!opts.finder) return ask('What do you aim your telescope with?', 'I only ask this once. You can change it later under “My telescope”.', [
       ['A small finder scope', 'A tiny telescope on top, with a cross in it', pick('scope')],
       ['A red dot', 'A little window with a red dot in it', pick('dot')],
       ['Nothing extra', 'You look along the tube', pick('none')]]);
     if (G.asking) return ask('How does the finder scope show things?', 'Try it on a house or a tree, in daylight and well away from the Sun.', [
       ['Upside down', 'The most common kind', pickFlip('rot')], ['The right way up', '', pickFlip('none')], ['Mirrored left to right', '', pickFlip('mirror')], ['I do not know yet', 'Then I go for upside down', pickFlip('rot')]]);
+    // Asked by where the eye goes, which anyone can see. Whoever has set the picture by hand is not asked.
+    if (!opts.flipAsked && opts.flip === 'none') return ask('Where do you look into the telescope itself?', 'Then the last picture is the same way round as what you see.', [
+      ['From the side, near the top', 'A mirror telescope, like a Dobsonian. It shows things upside down', pickView('rot')],
+      ['At the back, through a bent piece', 'It shows things mirrored left to right', pickView('mirror')],
+      ['At the back, straight through', 'It shows things upside down', pickView('rot')],
+      ['I tried it: it is the right way up', 'On a house or a tree, in daylight', pickView('none')]]);
 
     const o = finderSet();
     G.way ||= SG.findWay(t, o);
@@ -838,6 +845,8 @@
     const note = [];
     if (!finderLive()) note.push(`These steps are for ${isTonight() ? hm(G.at) : `${longDay(G.at)}, ${hm(G.at)}`}. At another time the pictures are turned a little.`);
     if (G.k === 1 && opts.finder === 'scope' && opts.fflip !== 'none') note.push(`From here on the pictures are ${opts.fflip === 'rot' ? 'upside down' : 'mirrored'}, just like in your finder. The green circle is what you see now, the yellow one is where you are going.`);
+    if (last && opts.flip === 'rot') note.push('The picture is upside down, like in your telescope. It can also look tilted, depending on how you stand at the eyepiece.');
+    if (last && opts.flip === 'mirror') note.push('The picture is mirrored, like in your telescope.');
     box.replaceChildren(
       el('p', { class: 'steps' }, el('span', {}, `Step ${G.k + 1} of ${n}`), ...Array.from({ length: n }, (_, i) => el('i', { class: i === G.k ? 'on' : i < G.k ? 'done' : '' }))),
       G.canvas,
