@@ -1,11 +1,11 @@
 // Keeps a copy of the whole site on the device, so it also works in a field without signal.
 // Fresh files win when the network answers quickly; otherwise the saved copy is used.
-const CACHE = 'stargazer-7';
+const CACHE = 'stargazer-8';
 const FILES = [
   './', 'manifest.webmanifest', 'css/style.css', 'fonts/atkinson-400.woff2', 'fonts/atkinson-700.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/vendor/astronomy.browser.min.js', 'js/data/sky-data.js', 'js/data/towns.js', 'js/data/north.js',
-  'js/astro.js', 'js/places.js', 'js/catalog.js', 'js/deep.js', 'js/stars.js', 'js/skymap.js', 'js/eyepiece.js', 'js/deepview.js', 'js/photo.js', 'js/aim.js', 'js/sheet.js', 'js/finder.js', 'js/app.js',
+  'js/astro.js', 'js/places.js', 'js/catalog.js', 'js/deep.js', 'js/stars.js', 'js/skymap.js', 'js/eyepiece.js', 'js/deepview.js', 'js/photo.js', 'js/aim.js', 'js/sheet.js', 'js/finder.js', 'js/diary.js', 'js/app.js',
 ];
 
 self.addEventListener('install', (e) => {

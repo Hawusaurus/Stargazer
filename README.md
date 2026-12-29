@@ -13,6 +13,7 @@ A night sky map for a small telescope. It shows what is up tonight where you are
 - **Point at the sky:** hold your phone up and the map follows it, with an arrow to whatever you picked. If the compass is off, "Line up" fixes it with one tap on something you can really see.
 - **Photo:** camera settings for your phone, worked out for the sky at the chosen time.
 - **Find it with the telescope:** step-by-step star paths to faint things, worked out for the moment you are standing outside. For a small finder scope (also upside down or mirrored), a red dot, or just looking along the tube.
+- **Diary:** tap "We saw it!", add a note, and collect what you have found. It stays on the device; a copy can be saved to a file and loaded on another phone.
 - **Eyepiece view:** Saturn's rings, Jupiter's moons and the Moon at your own magnification. Set it under "My telescope".
 - **Red light:** keeps your eyes used to the dark.
 - **Options:** what the map shows, how dark your sky is, and a short introduction you can reread any time.
@@ -40,7 +41,7 @@ Every later push to `main` updates the site by itself.
 
 ## Privacy
 
-There are no accounts, no cookies and no tracking. Your location is rounded to about 1 km and stays on your device. The compass and tilt readings stay there too. Only if you switch on "Check the clouds" is it rounded further, to about 10 km, and sent to the weather service [Open-Meteo](https://open-meteo.com/).
+There are no accounts, no cookies and no tracking. Your location is rounded to about 1 km and stays on your device. The compass and tilt readings stay there too, and so does the diary. Only if you switch on "Check the clouds" is it rounded further, to about 10 km, and sent to the weather service [Open-Meteo](https://open-meteo.com/).
 
 ## Safety
 
