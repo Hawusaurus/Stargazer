@@ -78,6 +78,52 @@ test('the guide sends you the right way', () => {
   assert.ok(tilted.dx > 0.99, 'with the picture turned, up in the sky is sideways on the screen');
 });
 
+test('the words and the arrow never contradict each other', () => {
+  for (let i = 0; i < 5000; i++) {
+    const g = SG.guide({ az: (i * 137.5) % 360, alt: 2 + ((i * 31.7) % 86) }, { az: 0, alt: 5 + ((i * 17.3) % 83) }), s = g.say;
+    if (/right/.test(s)) assert.ok(g.dx > 0, s); if (/left/.test(s)) assert.ok(g.dx < 0, s);
+    if (/tip up/i.test(s)) assert.ok(g.dy < 0, s); if (/tip down/i.test(s)) assert.ok(g.dy > 0, s);
+    if (g.sep > 6) assert.notEqual(s, '');
+  }
+});
+
+/** A slow approach with a shaky hand. Returns the stages and texts in the order they appeared. */
+function approach(path, to, shake = 1.2, fov = 6.5) {
+  const guide = new SG.Guide(), seen = [];
+  let seed = 11, nx = 0, ny = 0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+  for (let ms = 0; ms < path.length * 1000 - 1000; ms += 120) {
+    const i = Math.floor(ms / 1000), k = (ms % 1000) / 1000, at = path[i].map((v, n) => v + (path[i + 1][n] - v) * k);
+    nx = nx * 0.6 + rnd() * shake; ny = ny * 0.6 + rnd() * shake;
+    const view = { az: to.az + (at[0] + nx) / Math.cos((to.alt * Math.PI) / 180), alt: to.alt + at[1] + ny }, sep = SG.guide(view, to).sep;
+    const s = guide.step(view, to, { room: 190 - sep * fov, reach: 3.5 }, ms), text = `${s.stage} ${s.say}`.trim();
+    if (seen[seen.length - 1] !== text) seen.push(text);
+  }
+  return seen;
+}
+
+test('near the object the guide goes far, near, there, without flickering', () => {
+  for (const alt of [15, 40, 65, 80]) {
+    const stages = approach([[-40, -10], [-30, -8], [-20, -5], [-12, -3], [-6, -2], [-2, 0], [0, 0], [0, 0], [0, 0]], { az: 180, alt }).map((s) => s.split(' ')[0]);
+    assert.deepEqual(stages.filter((s, i) => s !== stages[i - 1]), ['far', 'near', 'there'], `at ${alt} degrees`);
+  }
+  // Hovering right on an old or new limit, where it used to flip back and forth.
+  for (const d of [3.5, 4, 5, 7, 20]) assert.ok(approach([[-30, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0]], { az: 90, alt: 40 }).length <= 5, `hovering at ${d}: ${approach([[-30, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0], [-d, 0]], { az: 90, alt: 40 })}`);
+});
+
+test('with the object right behind you it keeps turning one way', () => {
+  const guide = new SG.Guide(), ways = new Set();
+  for (let i = 0; i < 60; i++) { const v = { az: 180 + (i % 2 ? 3 : -3), alt: 20 }; guide.step(v, { az: 0, alt: 25 }, {}, i * 120); ways.add(Math.sign(SG.guide(v, { az: 0, alt: 25 }, guide.way).dx)); }
+  assert.equal(ways.size, 1);
+});
+
+test('a text has to settle before it replaces another', () => {
+  const show = SG.steady(260, 900);
+  assert.equal(show('a', 0), 'a');
+  for (let t = 100; t < 800; t += 100) assert.equal(show(t % 200 ? 'b' : 'a', t), 'a');
+  assert.equal(show('b', 800), 'a'); assert.equal(show('b', 1100), 'b');
+});
+
 test('compass correction matches the World Magnetic Model', () => {
   for (const [name, lat, lon, d] of [['Berlin', 52.52, 13.4, 5.21], ['Cologne', 50.94, 6.96, 3.38], ['Munich', 48.14, 11.58, 4.39], ['London', 51.5, -0.12, 1.25], ['Seattle', 47.6, -122.3, 14.84]]) near(SG.declination(lat, lon), d, 0.6, name);
   for (const [lat, lon] of [[90, 180], [-90, -180], [0, 180], [85, 179.9]]) assert.ok(Number.isFinite(SG.declination(lat, lon)));
