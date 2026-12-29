@@ -319,7 +319,7 @@
       ctx.globalAlpha = 1;
 
       // Labels avoid each other; the important ones go first.
-      const boxes = [], named = new Set();
+      const boxes = [], named = [];
       const free = (b) => !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
       const label = (text, x, y, { size = 13, color = '#dfe8f7', weight = 400, center = false, gap = 9, force = false, spacing = '0px' } = {}) => {
         ctx.font = `${weight} ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`;
@@ -386,7 +386,7 @@
             ctx.strokeStyle = 'rgba(255,214,150,.7)'; ctx.lineWidth = 1.2;
             ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.stroke();
           }
-          if (view.fov < 125 && label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 })) named.add(t.name);
+          if (view.fov < 125 && label(t.name, p[0], p[1], { size: 12, color: t.kind === 'double' ? '#f6d9a8' : '#a8e6db', gap: r + 5 })) named.push(v);
           hits.push({ x: p[0], y: p[1], r, pri: 2, id: t.id });
         }
       }
@@ -412,7 +412,7 @@
         if (s.mag > Math.max(nameLimit, 3.5) && s !== selected) break;
         const p = project(s.vec);
         if (!on(p) || !above(s.vec)) continue;
-        if (s.mag <= nameLimit && (s.proper || view.fov < 25) && !named.has(s.name)) label(s.name, p[0], p[1], { size: 12, color: '#c3d1e8', gap: 7 });
+        if (s.mag <= nameLimit && (s.proper || view.fov < 25) && !named.some((v) => dot(v, s.vec) > 0.999998)) label(s.name, p[0], p[1], { size: 12, color: '#c3d1e8', gap: 7 });
         if (s.mag <= limit) hits.push({ x: p[0], y: p[1], r: 2, pri: s.mag < 2 ? 1 : 0, id: s.id });
       }
 
