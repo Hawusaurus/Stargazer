@@ -331,7 +331,7 @@
       let s = A.SearchLocalSolarEclipse(from, obs);
       while (s.peak.time.date.getTime() < end) {
         if (s.peak.altitude > 0) {
-          add(s.peak.time.date, { kind: 'eclipse', danger: true, title: `${s.kind === 'total' ? 'Total' : s.kind === 'annular' ? 'Annular' : 'Partial'} eclipse of the Sun`, text: `The Moon covers up to ${Math.round(s.obscuration * 100)}% of the Sun here. Use certified eclipse glasses, and keep the telescope indoors: looking at the Sun through it can blind you instantly.` });
+          add(s.peak.time.date, { kind: 'eclipse', danger: true, title: `${s.kind === 'total' ? 'Total' : s.kind === 'annular' ? 'Annular' : 'Partial'} eclipse of the Sun`, text: `The Moon covers up to ${Math.round(s.obscuration * 100)}% of the Sun here. Use certified eclipse glasses, and leave the telescope indoors.` });
         }
         s = A.NextLocalSolarEclipse(s.peak.time, obs);
       }

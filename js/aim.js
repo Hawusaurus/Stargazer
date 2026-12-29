@@ -28,15 +28,61 @@
     return { az, alt, roll: Math.atan2(dot(r, up), dot(r, right)) / DEG };
   }
 
-  /** Works out the direction from raw readings. No browser needed, so it can be tested. */
-  SG.Pointing = class {
-    constructor(declination = () => 0) { this.declination = declination; this.source = null; this.base = null; this.seen = 0; this.fix = 0; this.fixed = false; this.accuracy = null; }
-    get known() { return this.base !== null || this.fixed; }
+  /** How far one set of phone axes is turned around the vertical against another, in degrees clockwise. */
+  const turnedBy = (a, b) => {
+    let c = 0, s = 0;
+    for (const k of ['x', 'y', 'z']) { c += b[k][0] * a[k][0] + b[k][1] * a[k][1]; s += b[k][1] * a[k][0] - b[k][0] * a[k][1]; }
+    return Math.atan2(s, c) / DEG;
+  };
 
-    feed({ alpha, beta, gamma, absolute, heading, accuracy }, screenAngle = 0) {
+  /**
+   * Works out the direction from raw readings. No browser needed, so it can be tested.
+   * Phones have two senses of direction. The gyroscope is smooth but does not know north; the compass knows north but
+   * trembles. So the gyroscope moves the map, and the compass only tells it, slowly, how far it is turned from north.
+   */
+  SG.Pointing = class {
+    constructor(declination = () => 0) {
+      this.declination = declination; this.source = null; this.base = null; this.seen = 0; this.fix = 0; this.fixed = false; this.accuracy = null;
+      this.gyro = null; this.now = 0; this.learned = 0; this.miss = 0;
+    }
+    get known() { return this.base !== null || this.fixed; }
+    /** True while only the trembling compass is there to go by. */
+    get shaky() { return this.source === 'absolute' && !this.smooth; }
+    get smooth() { return this.gyro !== null && this.now - this.gyro.at < 400; }
+
+    /** Compares the compass with the gyroscope and moves the idea of north a little closer to the average. */
+    learnNorth(axes) {
+      const off = turnedBy(axes, this.gyro.axes), dt = clamp((this.now - this.learned) / 1000, 0, 0.5);
+      const first = this.seen === 0;
+      this.learned = this.now;
+      if (first) { this.base = off; this.miss = 0; this.seen = 1; return; }
+      const gap = turn(off - this.base);
+      this.miss += (gap - this.miss) * (1 - Math.exp(-dt / 0.8));
+      if (Math.abs(this.miss) > 25) { this.base = off; this.miss = 0; this.seen = 1; return; } // the gyroscope started afresh
+      this.seen++;
+      // Quick to begin with, then calm. After lining up by hand the compass has hardly any say.
+      const pace = this.fixed ? 60 : Math.abs(this.miss) > 8 ? 1.5 : 6;
+      this.base = turn(this.base + gap * Math.max(1 - Math.exp(-dt / pace), this.fixed ? 0 : 1 / this.seen));
+    }
+
+    feed({ alpha, beta, gamma, absolute, heading, accuracy, time }, screenAngle = 0) {
       const p = phoneAxes(alpha || 0, beta, gamma);
-      if (absolute && alpha != null) { this.source = 'absolute'; this.base = 0; }
-      else if (this.source !== 'absolute' && Number.isFinite(heading) && !(accuracy < 0)) {
+      this.now = time ?? this.now + 16;
+      if (absolute && alpha != null) {
+        this.source = 'absolute';
+        if (this.smooth) { this.learnNorth(p); return this.view(this.gyro.axes, screenAngle); }
+        this.base = 0; this.seen = 0; this.gyro = null;
+        return this.view(p, screenAngle);
+      }
+      if (this.source === 'absolute') {
+        // The first gyroscope reading waits for the compass to say where north is.
+        const fresh = this.gyro === null || !this.smooth;
+        this.gyro = { axes: p, at: this.now };
+        if (fresh) this.seen = 0;
+        return this.view(this.seen ? p : null, screenAngle);
+      }
+      this.gyro = { axes: p, at: this.now };
+      if (Number.isFinite(heading) && !(accuracy < 0)) {
         this.source = 'compass'; this.accuracy = accuracy ?? null;
         // iPhones give a heading beside freely starting angles. What that heading means is only certain while
         // the phone lies fairly flat, so learn the difference then and trust the steady gyroscope otherwise.
@@ -47,11 +93,18 @@
           this.base = this.base === null ? off : this.base + turn(off - this.base) * Math.max(0.01, 1 / this.seen);
         }
       } else if (!this.source) this.source = 'tilt';
-      const by = (this.base || 0) + (this.source === 'tilt' ? 0 : this.declination()) + this.fix;
-      const s = Math.sin(screenAngle * DEG), c = Math.cos(screenAngle * DEG);
-      this.f = spin(p.z.map((v) => -v), by);
-      this.u = spin(p.y.map((v, i) => v * c + p.x[i] * s), by);
-      return viewOf(this.f, this.u);
+      return this.view(p, screenAngle);
+    }
+
+    /** Turns phone axes towards true north and keeps them as the direction to show. Without axes the last one stays. */
+    view(p, screenAngle) {
+      if (p) {
+        const by = (this.base || 0) + (this.source === 'tilt' ? 0 : this.declination()) + this.fix;
+        const s = Math.sin(screenAngle * DEG), c = Math.cos(screenAngle * DEG);
+        this.f = spin(p.z.map((v) => -v), by);
+        this.u = spin(p.y.map((v, i) => v * c + p.x[i] * s), by);
+      }
+      return this.f ? viewOf(this.f, this.u) : null;
     }
 
     /** The phone points at something whose real direction is known: from now on, that is right. */
@@ -137,15 +190,15 @@
 
   /** Listens to the sensors and reports a steady view many times a second. */
   SG.createAim = ({ declination, onMove }) => {
-    let p = null, frame = 0, last = 0, f = null, u = null, shown = null, wake = null, first = null, heard = false;
+    let p = null, frame = 0, last = 0, f = null, u = null, shown = null, wake = null, first = null, heard = false, late = 0;
     const angle = () => screen.orientation?.angle ?? window.orientation ?? 0;
     const hear = (e) => {
       if (!p || e.beta == null || e.gamma == null) return;
       const absolute = e.type === 'deviceorientationabsolute' || e.absolute === true;
-      if (p.source === 'absolute' && !absolute) return;
       heard = true;
-      p.feed({ alpha: e.alpha, beta: e.beta, gamma: e.gamma, absolute, heading: e.webkitCompassHeading, accuracy: e.webkitCompassAccuracy }, angle());
-      first?.();
+      p.feed({ alpha: e.alpha, beta: e.beta, gamma: e.gamma, absolute, heading: e.webkitCompassHeading, accuracy: e.webkitCompassAccuracy, time: performance.now() }, angle());
+      // Tilt alone does not know north. The compass may just be a moment behind, so give it that moment.
+      if (p.source !== 'tilt') first?.(); else late ||= setTimeout(() => first?.(), 1000);
     };
     const tick = (now) => {
       if (!p) return;
@@ -155,7 +208,8 @@
       if (!f) { f = p.f; u = p.u; }
       // Calm when held still, quick when swung around.
       const gap = Math.acos(clamp(dot(f, p.f), -1, 1)) / DEG + Math.acos(clamp(dot(u, p.u), -1, 1)) / DEG;
-      const k = 1 - Math.exp(-dt / (0.28 - 0.22 * clamp(gap / 12, 0, 1)));
+      // A gyroscope only needs the tremble of a hand taken out; a bare compass needs a lot more patience.
+      const still = 1 - clamp(gap / 12, 0, 1), k = 1 - Math.exp(-dt / (p.shaky ? 0.06 + 0.84 * still ** 3 : 0.05 + 0.13 * still));
       const blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * k));
       f = blend(f, p.f); u = blend(u, p.u);
       const id = `${p.known}${p.source}`;
@@ -166,7 +220,7 @@
     const stayAwake = () => { if (p && !document.hidden) navigator.wakeLock?.request('screen').then((w) => { if (p) wake = w; else w.release(); }, () => {}); };
     const listen = (how) => { for (const t of ['deviceorientationabsolute', 'deviceorientation']) window[`${how}EventListener`](t, hear); };
     const stop = () => {
-      p = null; f = u = shown = first = null; cancelAnimationFrame(frame);
+      p = null; f = u = shown = first = null; cancelAnimationFrame(frame); clearTimeout(late); late = 0;
       listen('remove'); document.removeEventListener('visibilitychange', stayAwake);
       wake?.release().catch(() => {}); wake = null;
     };

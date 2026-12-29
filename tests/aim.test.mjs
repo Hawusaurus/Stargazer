@@ -50,6 +50,53 @@ test('iPhone: learns north while flat, then ignores the compass flipping over wh
   function is2(v, az, alt) { near(v.az, az, 0.6, 'az'); near(v.alt, alt, 1e-6, 'alt'); }
 });
 
+/** A phone with a smooth gyroscope that starts anywhere and a trembling compass, as on Android. */
+function android({ seconds, pose, tremble = 2, start = 77, gyroFrom = 0, drift = 0 }) {
+  const p = new SG.Pointing(), out = [];
+  let seed = 3, slow = 0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+  for (let ms = 0; ms < seconds * 1000; ms += 16) {
+    const [az, alt] = pose(ms / 1000); slow = slow * 0.97 + rnd() * tremble * 0.6;
+    if (ms >= gyroFrom) out.push(p.feed({ alpha: -(az + start + (drift * ms) / 1000), beta: 90 + alt, gamma: 0, absolute: false, time: ms }));
+    out.push(p.feed({ alpha: -(az + slow + rnd() * tremble * 2), beta: 90 + alt, gamma: 0, absolute: true, time: ms + 4 }));
+  }
+  return { p, out: out.filter(Boolean) };
+}
+const spread = (views) => { const a = views.map((v) => ((v.az - views[0].az + 540) % 360) - 180); return Math.max(...a) - Math.min(...a); };
+
+test('Android: a trembling compass does not make the map wiggle', () => {
+  const { p, out } = android({ seconds: 12, pose: () => [10, 25] });
+  assert.equal(p.source, 'absolute'); assert.equal(p.known, true); assert.equal(p.shaky, false);
+  const late = out.slice(-750);
+  assert.ok(spread(late) < 1, `wanders ${spread(late).toFixed(2)} degrees`); near(late[late.length - 1].az, 10, 1.2); near(late[late.length - 1].alt, 25, 1e-6);
+});
+
+test('Android: turning is followed at once, also straight up and through north', () => {
+  const { out } = android({ seconds: 10, pose: (t) => [t < 5 ? 350 : t < 6 ? 350 + (t - 5) * 60 : 50, t < 5 ? 20 : 60], tremble: 1 });
+  near(out[out.length - 1].az, 50, 1.2); near(out[out.length - 1].alt, 60, 1e-6);
+  const turned = out.slice(Math.round((6.05 / 10) * out.length))[0]; near(turned.az, 50, 1.6, 'right after turning');
+});
+
+test('Android: a drifting or restarted gyroscope is put right by the compass', () => {
+  const slow = android({ seconds: 40, pose: () => [200, 30], drift: 0.05 }).out; near(slow[slow.length - 1].az, 200, 1.5);
+  const p = new SG.Pointing(), say = (alpha, absolute, time) => p.feed({ alpha, beta: 120, gamma: 0, absolute, time });
+  let v; for (let t = 0; t < 3000; t += 16) { say(-120, false, t); v = say(-30, true, t + 4); } near(v.az, 30, 0.1);
+  for (let t = 9000; t < 12000; t += 16) { say(-250, false, t); v = say(-30, true, t + 4); } near(v.az, 30, 0.1, 'after a pause');
+  for (let t = 12000; t < 17000; t += 16) { say(-100, false, t); v = say(-30, true, t + 4); } near(v.az, 30, 0.1, 'after a jump');
+});
+
+test('Android: without a gyroscope the compass is used as it is', () => {
+  const p = new SG.Pointing(); let v;
+  for (let t = 0; t < 1000; t += 16) v = p.feed({ alpha: 300, beta: 110, gamma: 0, absolute: true, time: t });
+  assert.equal(p.shaky, true); near(v.az, 60, 1e-6); near(v.alt, 20, 1e-6);
+});
+
+test('Android: lining up holds, even when the compass disagrees', () => {
+  const p = new SG.Pointing(); let v;
+  const run = (from, to) => { for (let t = from; t < to; t += 16) { p.feed({ alpha: -190, beta: 120, gamma: 0, absolute: false, time: t }); v = p.feed({ alpha: -100, beta: 120, gamma: 0, absolute: true, time: t + 4 }); } };
+  run(0, 2000); near(v.az, 100, 0.1); p.lineUp(108, v.az); run(2000, 20000); near(v.az, 108, 0.1);
+});
+
 test('without a compass it waits for lining up', () => {
   const p = new SG.Pointing(() => 5);
   let v = p.feed({ alpha: 10, beta: 120, gamma: 0 });

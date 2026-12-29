@@ -348,7 +348,6 @@
       t.plain && t.mag != null && ['Brightness', t.mag < 1.5 ? 'One of the brightest stars' : t.mag < 3 ? 'Easy to see, even in town' : t.mag < 4.5 ? 'Visible from a darker spot' : 'Faint: use the telescope'],
     ].filter(Boolean);
     if (facts.length) kids.push(el('h3', {}, 'Good to know'), el('dl', { class: 'facts' }, ...facts.flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])));
-    if (t.id === 'venus' || t.id === 'mercury') kids.push(sunWarning());
     box.replaceChildren(...kids.filter(Boolean));
   }
   /** Turns a run of months into "October to February". */
@@ -360,7 +359,6 @@
     return runs.map(([a, b]) => (a === b ? a : `${a} to ${b}`)).join(' and ');
   }
   const legend = () => el('p', { class: 'key' }, ...[['l3', 'High'], ['l2', 'Good'], ['l1', 'Low'], ['late', 'Only late or before dawn'], ['l0', 'Not visible']].map(([c, t]) => el('span', {}, el('i', { class: c }), t)));
-  const sunWarning = () => el('div', { class: 'safety' }, el('b', {}, 'Never point the telescope at the Sun. '), 'It can blind you instantly. Only start looking once the Sun has completely set.');
 
   let scopePending = false;
   function drawScope() {
@@ -561,7 +559,7 @@
     const find = el('input', { class: 'find', type: 'search', placeholder: 'Find a star, planet or constellation', 'aria-label': 'Find a star, planet or constellation', autocomplete: 'off' });
     const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Show' }, ...[['all', 'Everything'], ['scope', 'Telescope'], ['eyes', 'Just eyes']].map(([k, l]) => el('button', { type: 'button', 'aria-pressed': S.gear === k, on: { click: () => { S.gear = k; listTonight(); } } }, l)));
     const out = el('div');
-    kids.push(find, chips, out, sunWarning());
+    kids.push(find, chips, out);
     box.replaceChildren(...kids);
 
     const seen = SG.TARGETS.map((t) => ({ t, v: SG.visibility(t, n, loc) })).filter((x) => x.v && (S.gear === 'all' || x.t.gear === S.gear)).sort((a, b) => b.v.score - a.v.score);
@@ -713,11 +711,15 @@
   $('setBtn').addEventListener('click', () => {
     $('magIn').value = opts.mag; $('magText').textContent = `${opts.mag}×`;
     document.querySelectorAll('[name=flip]').forEach((r) => { r.checked = r.value === opts.flip; });
-    document.querySelectorAll('[name=sky]').forEach((r) => { r.checked = r.value === String(opts.sky); });
     $('aptIn').value = opts.apt;
-    $('optLines').checked = opts.lines; $('optNames').checked = opts.names;
     $('setDlg').showModal();
   });
+  $('optBtn').addEventListener('click', () => {
+    document.querySelectorAll('[name=sky]').forEach((r) => { r.checked = r.value === String(opts.sky); });
+    $('optLines').checked = opts.lines; $('optNames').checked = opts.names; $('optDeep').checked = opts.deep;
+    $('optDlg').showModal();
+  });
+  $('optDeep').addEventListener('change', (e) => setDeep(e.target.checked));
   $('magIn').addEventListener('input', () => { opts.mag = +$('magIn').value; $('magText').textContent = `${opts.mag}×`; if (S.sel) { SG.stopSound(); buildDetail(S.sel); } save(); });
   document.querySelectorAll('[name=flip]').forEach((r) => r.addEventListener('change', () => { opts.flip = r.value; save(); }));
   document.querySelectorAll('[name=sky]').forEach((r) => r.addEventListener('change', () => { opts.sky = r.value; opts.skyByHand = r.value !== 'auto'; save(); }));
@@ -727,6 +729,18 @@
   const red = () => { document.documentElement.classList.toggle('red', opts.red); $('redBtn').setAttribute('aria-pressed', opts.red); };
   $('redBtn').addEventListener('click', () => { opts.red = !opts.red; store.set('settings', opts); red(); });
   document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+
+  // ---------- the introduction: comes back until its box is ticked, and lives on in the options ----------
+  const introRead = () => store.get('intro', { read: false }).read === true;
+  function openIntro() {
+    $('introAim').hidden = !canAim;
+    $('introRead').hidden = introRead(); $('introTick').checked = false;
+    $('introGo').textContent = introRead() ? 'Got it' : 'Start looking';
+    $('introDlg').showModal(); $('introDlg').scrollTop = 0;
+  }
+  $('introTick').addEventListener('change', (e) => store.set('intro', { read: e.target.checked }));
+  $('introGo').addEventListener('click', () => $('introDlg').close());
+  $('introBtn').addEventListener('click', () => { $('optDlg').close(); openIntro(); });
 
   // ---------- buttons on the map and time bar ----------
   document.querySelectorAll('[data-az]').forEach((b) => b.addEventListener('click', () => map.goTo({ az: +b.dataset.az, alt: 32, fov: 100 })));
@@ -815,7 +829,8 @@
       const what = t.kind === 'constellation' ? t.name : 'the circle';
       return { far: `${t.name}: ${SG.whereToLook(p)}.`, near: `Bring ${what} into the middle of the screen.`, there: `${t.name}: right behind your phone. Not there in the real sky? Tap Line up.` }[P.step?.stage || 'far'];
     }
-    if (sunUp()) return 'The Sun is up. Never look at it, and never point the telescope near it.';
+    // The introduction covers the Sun in general. Here it only matters when the phone is really pointed that way.
+    if (sunUp() && SG.guide(map.view, whereNow(extra.sun)).sep < 25) return 'That is where the Sun is. Never look at it, and keep the telescope away from there.';
     if (P.accuracy > 25) return 'The compass is unsure. Swing the phone in a figure of eight, or tap Line up.';
     if (loc.guessed) return `I am guessing you are near ${loc.name}. Share your location for a better match.`;
     return 'Hold the phone up to the sky. Tap a name to find out more.';
@@ -893,6 +908,7 @@
   if (loc.lat < 0) map.view.az = 0;
   const star = SG.TARGETS.filter((t) => t.kind !== 'constellation').map((t) => ({ t, v: SG.visibility(t, night(), loc) })).filter((x) => x.v?.evening).sort((a, b) => b.v.score - a.v.score)[0];
   if (star) { const p = whereNow(star.t); if (p.alt > 0) { map.view.az = p.az; map.invalidate(); } }
+  if (!introRead()) openIntro();
   if (opts.clouds) loadClouds();
   if (loc.follow) {
     follow();
