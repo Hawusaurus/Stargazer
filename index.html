@@ -51,7 +51,7 @@
       <b id="aimDir"></b>
       <p id="aimText"></p>
       <div id="aimPick" class="chips" role="group" aria-label="What are you pointing at?" hidden></div>
-      <div class="acts"><button type="button" class="btn" id="aimLine">Line up</button><button type="button" class="btn" id="aimMore">Read more</button><button type="button" class="btn main" id="aimStop">Stop</button></div>
+      <div class="acts"><button type="button" class="btn" id="aimLine">Line up</button><button type="button" class="btn" id="aimMore">Read more</button><button type="button" class="btn main" id="aimBack" hidden>Back to the steps</button><button type="button" class="btn main" id="aimStop">Stop</button></div>
     </div>
     <p id="aimSay" class="unseen" role="status"></p>
     <div class="look" role="group" aria-label="Look towards">
@@ -102,6 +102,21 @@
     <label><input type="radio" name="flip" value="rot"> upside down</label>
     <label><input type="radio" name="flip" value="mirror"> mirrored left to right</label>
   </fieldset>
+  <fieldset><legend>To aim it, there is</legend>
+    <label><input type="radio" name="finder" value="scope"> a small finder scope on top</label>
+    <label><input type="radio" name="finder" value="dot"> a little window with a red dot</label>
+    <label><input type="radio" name="finder" value="none"> nothing extra</label>
+  </fieldset>
+  <fieldset id="finderFlip"><legend>The picture in the finder scope is</legend>
+    <label><input type="radio" name="fflip" value="rot"> upside down</label>
+    <label><input type="radio" name="fflip" value="none"> the right way up</label>
+    <label><input type="radio" name="fflip" value="mirror"> mirrored left to right</label>
+  </fieldset>
+</dialog>
+
+<dialog id="findDlg" class="finder" aria-labelledby="findFor">
+  <form method="dialog"><h2 id="findFor"></h2><button class="x" aria-label="Close">×</button></form>
+  <div id="findBody"></div>
 </dialog>
 
 <dialog id="optDlg" aria-labelledby="optTitle">
@@ -128,7 +143,7 @@
     <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 5H17M7.500 10H17M7.500 15H17M3.200 5h.1M3.200 10h.1M3.200 15h.1"/></svg><p><b>The list.</b> What is worth a look tonight. <span class="if-sheet">Slide it up to read, or down for a bigger map.</span></p></li>
     <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.200"/><path d="M10 5.800V10l3 2"/></svg><p><b>The time.</b> Drag the time bar to see the sky change through the night or the year.</p></li>
     <li id="introAim" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="6.500" width="7.500" height="12" rx="1.600" transform="rotate(-14 7 12)"/><path d="M14.500 1.500l.8 2.200 2.200.8-2.200.8-.8 2.200-.8-2.200-2.200-.8 2.200-.8z"/></svg><p><b>Point at the sky.</b> Hold up the phone and the map follows. “Guide me there” leads you to what you chose.</p></li>
-    <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 12.500 14 5.500l2.500 4-11.500 7zM14 5.500l1.700-1 2.500 4-1.700 1M9 14.500 7 18.500M10.500 13.500l3 5"/></svg><p><b>My telescope.</b> Set your magnification to see what to expect.</p></li>
+    <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 12.500 14 5.500l2.500 4-11.500 7zM14 5.500l1.700-1 2.500 4-1.700 1M9 14.500 7 18.500M10.500 13.500l3 5"/></svg><p><b>My telescope.</b> Set your magnification to see what to expect. “Find it with the telescope” leads you there from star to star.</p></li>
     <li><i class="lamp"></i><p><b>Red light.</b> Keeps your eyes used to the dark.</p></li>
   </ul>
   <p class="safety"><b>Never point the telescope at the Sun.</b> It can blind you in an instant.</p>
@@ -147,12 +162,14 @@
 <script src="js/places.js"></script>
 <script src="js/catalog.js"></script>
 <script src="js/deep.js"></script>
+<script src="js/stars.js"></script>
 <script src="js/skymap.js"></script>
 <script src="js/eyepiece.js"></script>
 <script src="js/deepview.js"></script>
 <script src="js/photo.js"></script>
 <script src="js/aim.js"></script>
 <script src="js/sheet.js"></script>
+<script src="js/finder.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
