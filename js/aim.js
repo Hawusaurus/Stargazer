@@ -43,22 +43,34 @@
   SG.Pointing = class {
     constructor(declination = () => 0) {
       this.declination = declination; this.source = null; this.base = null; this.seen = 0; this.fix = 0; this.fixed = false; this.accuracy = null;
-      this.gyro = null; this.now = 0; this.learned = 0; this.miss = 0;
+      this.gyro = null; this.now = 0; this.learned = 0; this.miss = 0; this.shown = null; this.busy = 0;
     }
     get known() { return this.base !== null || this.fixed; }
     /** True while only the trembling compass is there to go by. */
     get shaky() { return this.source === 'absolute' && !this.smooth; }
-    get smooth() { return this.gyro !== null && this.now - this.gyro.at < 400; }
+    get smooth() { return this.gyro !== null; }
+    /**
+     * Browsers send nothing while a sensor reads the same, so a silent gyroscope normally just means a phone held still.
+     * It has only really stopped when the compass meanwhile clearly sees the phone move.
+     */
+    stopped(axes) {
+      if (this.now - this.gyro.at < 1500) return false;
+      const lean = (a) => [a.x[2], a.y[2], a.z[2]];
+      return dot(lean(axes), lean(this.gyro.axes)) < Math.cos(5 * DEG) || Math.abs(this.miss) > 12;
+    }
 
     /** Compares the compass with the gyroscope and moves the idea of north a little closer to the average. */
     learnNorth(axes) {
       const off = turnedBy(axes, this.gyro.axes), dt = clamp((this.now - this.learned) / 1000, 0, 0.5);
       const first = this.seen === 0;
       this.learned = this.now;
-      if (first) { this.base = off; this.miss = 0; this.seen = 1; return; }
+      if (first) { this.base = this.shown = off; this.miss = 0; this.seen = 1; return; }
+      // Corrections glide in, so they never look like a movement of the hand.
+      this.shown += turn(this.base - this.shown) * (1 - Math.exp(-dt / 0.8));
+      if (this.now < this.busy && this.seen > 30) return; // a quick turn: the two sensors may not be in step
       const gap = turn(off - this.base);
       this.miss += (gap - this.miss) * (1 - Math.exp(-dt / 0.8));
-      if (Math.abs(this.miss) > 25) { this.base = off; this.miss = 0; this.seen = 1; return; } // the gyroscope started afresh
+      if (Math.abs(this.miss) > 25) { this.base = turn(this.base + this.miss); this.miss = 0; this.seen = 20; return; } // the gyroscope started afresh
       this.seen++;
       // Quick to begin with, then calm. After lining up by hand the compass has hardly any say.
       const pace = this.fixed ? 60 : Math.abs(this.miss) > 8 ? 1.5 : 6;
@@ -70,15 +82,18 @@
       this.now = time ?? this.now + 16;
       if (absolute && alpha != null) {
         this.source = 'absolute';
-        if (this.smooth) { this.learnNorth(p); return this.view(this.gyro.axes, screenAngle); }
-        this.base = 0; this.seen = 0; this.gyro = null;
+        if (this.smooth && !this.stopped(p)) { this.learnNorth(p); return this.view(this.gyro.axes, screenAngle); }
+        this.base = this.shown = 0; this.seen = 0; this.miss = 0; this.gyro = null;
         return this.view(p, screenAngle);
       }
       if (this.source === 'absolute') {
         // The first gyroscope reading waits for the compass to say where north is.
-        const fresh = this.gyro === null || !this.smooth;
+        if (this.gyro) {
+          const by = Math.abs(turnedBy(p, this.gyro.axes)), pause = this.now - this.gyro.at;
+          if (by > 15 && (pause > 1500 || by > 0.6 * pause)) this.seen = 0; // no hand turns that fast: the sensor was switched off and starts afresh
+          else if (by > 0.05 * clamp(pause, 1, 100)) this.busy = this.now + 250; // over 50 degrees a second
+        }
         this.gyro = { axes: p, at: this.now };
-        if (fresh) this.seen = 0;
         return this.view(this.seen ? p : null, screenAngle);
       }
       this.gyro = { axes: p, at: this.now };
@@ -99,7 +114,7 @@
     /** Turns phone axes towards true north and keeps them as the direction to show. Without axes the last one stays. */
     view(p, screenAngle) {
       if (p) {
-        const by = (this.base || 0) + (this.source === 'tilt' ? 0 : this.declination()) + this.fix;
+        const by = ((this.source === 'absolute' ? this.shown : this.base) || 0) + (this.source === 'tilt' ? 0 : this.declination()) + this.fix;
         const s = Math.sin(screenAngle * DEG), c = Math.cos(screenAngle * DEG);
         this.f = spin(p.z.map((v) => -v), by);
         this.u = spin(p.y.map((v, i) => v * c + p.x[i] * s), by);
@@ -111,6 +126,30 @@
     lineUp(realAz, seenAz) { this.fix += turn(realAz - seenAz); this.fixed = true; }
   };
   Object.assign(SG, { phoneAxes, viewOf });
+
+  /**
+   * Takes the tremble out of the direction, evenly. It must never hold on first and then catch up: that looks like the
+   * map jumping away. So a bare compass gets a steady, slightly late left and right, while up and down stay direct.
+   */
+  SG.Calm = class {
+    constructor() { this.f = this.u = null; this.raw = this.half = this.yaw = 0; this.speed = 0; }
+    /** How far the shown picture is from the real direction, in degrees. */
+    behind(f, u) { return (Math.acos(clamp(dot(this.f, f), -1, 1)) + Math.acos(clamp(dot(this.u, u), -1, 1))) / DEG; }
+    step(f, u, dt, shaky) {
+      const axes = { x: cross(f, u), y: u, z: f };
+      if (!this.f) { this.f = f; this.u = u; this.was = axes; return viewOf(f, u); }
+      const by = turnedBy(axes, this.was);
+      this.was = axes; this.raw += by;
+      this.speed += (by / Math.max(dt, 0.004) - this.speed) * (1 - Math.exp(-dt / 0.35));
+      if (!shaky) { this.half += by; this.yaw += by; } // the gyroscope is followed directly
+      // Twice through the same gentle filter; a real, fast turn shortens the wait bit by bit.
+      const k = 1 - Math.exp(-dt * (4 + 0.12 * Math.max(0, Math.abs(this.speed) - 12)));
+      this.half += (this.raw - this.half) * k; this.yaw += (this.half - this.yaw) * k;
+      const late = this.yaw - this.raw, h = 1 - Math.exp(-dt / 0.12), blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * h));
+      this.f = blend(this.f, spin(f, late)); this.u = blend(this.u, spin(u, late));
+      return viewOf(this.f, this.u);
+    }
+  };
 
   /** How far a compass needle is off true north here, in degrees east. */
   SG.declination = (lat, lon) => {
@@ -190,7 +229,7 @@
 
   /** Listens to the sensors and reports a steady view many times a second. */
   SG.createAim = ({ declination, onMove }) => {
-    let p = null, frame = 0, last = 0, f = null, u = null, shown = null, wake = null, first = null, heard = false, late = 0;
+    let p = null, frame = 0, last = 0, calm = null, rested = false, shown = null, wake = null, first = null, heard = false, late = 0;
     const angle = () => screen.orientation?.angle ?? window.orientation ?? 0;
     const hear = (e) => {
       if (!p || e.beta == null || e.gamma == null) return;
@@ -205,22 +244,16 @@
       frame = requestAnimationFrame(tick);
       if (!p.f) return;
       const dt = Math.min(0.4, (now - last) / 1000 || 0.016); last = now;
-      if (!f) { f = p.f; u = p.u; }
-      // Calm when held still, quick when swung around.
-      const gap = Math.acos(clamp(dot(f, p.f), -1, 1)) / DEG + Math.acos(clamp(dot(u, p.u), -1, 1)) / DEG;
-      // A gyroscope only needs the tremble of a hand taken out; a bare compass needs a lot more patience.
-      const still = 1 - clamp(gap / 12, 0, 1), k = 1 - Math.exp(-dt / (p.shaky ? 0.06 + 0.84 * still ** 3 : 0.05 + 0.13 * still));
-      const blend = (a, b) => norm(a.map((v, i) => v + (b[i] - v) * k));
-      f = blend(f, p.f); u = blend(u, p.u);
-      const id = `${p.known}${p.source}`;
-      if (gap < 0.03 && shown === id) return;
-      shown = id;
-      onMove(viewOf(f, u), p);
+      calm ||= new SG.Calm();
+      const view = calm.step(p.f, p.u, dt, p.shaky), id = `${p.known}${p.source}`;
+      if (shown === id && calm.behind(p.f, p.u) < 0.03 && rested) return;
+      rested = calm.behind(p.f, p.u) < 0.03; shown = id;
+      onMove(view, p);
     };
     const stayAwake = () => { if (p && !document.hidden) navigator.wakeLock?.request('screen').then((w) => { if (p) wake = w; else w.release(); }, () => {}); };
     const listen = (how) => { for (const t of ['deviceorientationabsolute', 'deviceorientation']) window[`${how}EventListener`](t, hear); };
     const stop = () => {
-      p = null; f = u = shown = first = null; cancelAnimationFrame(frame); clearTimeout(late); late = 0;
+      p = null; calm = shown = first = null; cancelAnimationFrame(frame); clearTimeout(late); late = 0;
       listen('remove'); document.removeEventListener('visibilitychange', stayAwake);
       wake?.release().catch(() => {}); wake = null;
     };
@@ -240,7 +273,7 @@
         return 'ok';
       },
       stop,
-      lineUp(realAz, seenAz) { if (p) { p.lineUp(realAz, seenAz); f = null; } },
+      lineUp(realAz, seenAz) { if (p) { p.lineUp(realAz, seenAz); calm = null; } },
     };
   };
 })(window.SG = window.SG || {});
