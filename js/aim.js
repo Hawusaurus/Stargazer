@@ -71,30 +71,68 @@
     return turn(top + (c + (near(rows[j + 1][(i + 1) % w]) - c) * fx - top) * fy);
   };
 
-  /** Which way to move the phone to get from one view to a place in the sky. */
-  SG.guide = (view, to) => {
+  /**
+   * Which way to move the phone to get from one view to a place in the sky. The words and the arrow come from the same
+   * two numbers, so they always agree. `way` keeps turning in one direction when the target is right behind you.
+   */
+  SG.guide = (view, to, way = 0) => {
     const f = toward(view.az, view.alt), t = toward(to.az, to.alt);
     const sep = Math.acos(clamp(dot(f, t), -1, 1)) / DEG;
-    const side = turn(to.az - view.az), rise = to.alt - view.alt, across = (2 * Math.asin(Math.abs(Math.sin((side / 2) * DEG)) * Math.cos(to.alt * DEG))) / DEG;
-    const wide = to.alt > 78 && Math.abs(rise) > 12 ? 0 : across; // for something overhead, tipping up is enough
-    const ro = (view.roll || 0) * DEG;
-    let a, b;
-    if (sep < 70 || view.alt > 70) {
+    const side = turn(to.az - view.az), rise = to.alt - view.alt;
+    const fromTop = view.alt > 72 && rise < -12;
+    let across, up, round = false;
+    if (sep < 35 || view.alt > 72) {
+      // Close by, or near the top of the sky where left and right change quickly: straight towards it.
       const az = view.az * DEG, h = view.alt * DEG;
-      a = dot(t, [Math.cos(az), -Math.sin(az), 0]); b = dot(t, [-Math.sin(h) * Math.sin(az), -Math.sin(h) * Math.cos(az), Math.cos(h)]);
-    } else { a = Math.sign(side) || 1; b = clamp(rise / 60, -1, 1); }
-    const x = a * Math.cos(ro) + b * Math.sin(ro), y = b * Math.cos(ro) - a * Math.sin(ro), l = Math.hypot(x, y) || 1;
-    const words = [];
-    if (sep >= 5) {
-      // Looking straight up, left and right mean nothing, but a compass direction does.
-      if (view.alt > 72 && rise < -12) words.push(`lower the phone towards the ${SG.compass(to.az)}`);
-      else if (Math.abs(side) > 135 && wide > 25) words.push('turn around');
-      else if (wide > 4) words.push(`turn ${side > 0 ? 'right' : 'left'}${wide < 15 ? ' a little' : ''}`);
-      if (Math.abs(rise) > 4 && !(view.alt > 72 && rise < -12)) words.push(`tip ${rise > 0 ? 'up' : 'down'}${Math.abs(rise) < 12 ? ' a little' : ''}`);
-      if (!words.length) words.push('move a tiny bit');
+      const a = dot(t, [Math.cos(az), -Math.sin(az), 0]), b = dot(t, [-Math.sin(h) * Math.sin(az), -Math.sin(h) * Math.cos(az), Math.cos(h)]), l = Math.hypot(a, b) || 1;
+      across = (sep * a) / l; up = (sep * b) / l;
+    } else {
+      // Further away: turn on the spot and tip the phone, without going over the top of your head.
+      const wide = (2 * Math.asin(Math.abs(Math.sin((side / 2) * DEG)) * Math.cos(to.alt * DEG))) / DEG;
+      across = to.alt > 78 ? 0 : wide * (Math.abs(side) > 150 && way ? way : Math.sign(side) || 1); // for something overhead, tipping up is enough
+      up = rise; round = Math.abs(side) > 135 && Math.abs(across) > 25;
+    }
+    const ro = (view.roll || 0) * DEG, x = across * Math.cos(ro) + up * Math.sin(ro), y = up * Math.cos(ro) - across * Math.sin(ro), l = Math.hypot(x, y) || 1;
+    const words = [], little = (v) => (Math.abs(v) < 13 ? ' a little' : '');
+    // Looking straight up, left and right mean nothing, but a compass direction does.
+    if (fromTop) words.push(`lower the phone towards the ${SG.compass(to.az)}`);
+    else {
+      const main = Math.max(Math.abs(across), Math.abs(up));
+      const counts = (v) => Math.abs(v) > 4 && Math.abs(v) > main * 0.27; // leave out what hardly matters yet
+      if (round) words.push('turn around'); else if (counts(across)) words.push(`turn ${across > 0 ? 'right' : 'left'}${little(across)}`);
+      if (counts(up)) words.push(`tip ${up > 0 ? 'up' : 'down'}${little(up)}`);
     }
     const say = words.join(' and ');
-    return { sep, dx: x / l, dy: -y / l, say: say && say[0].toUpperCase() + say.slice(1) };
+    return { sep, side, dx: x / l, dy: -y / l, say: say && say[0].toUpperCase() + say.slice(1) };
+  };
+
+  /** Shows a new text only once it has settled, so a shaky hand does not make it flip back and forth. */
+  SG.steady = (wait = 260, longest = 900) => {
+    let shown = null, next = null, since = 0, late = 0;
+    return (text, now) => {
+      if (shown === null || text === shown) { shown = text; next = null; late = now; return shown; }
+      if (text !== next) { next = text; since = now; }
+      if (now - since >= wait || now - late >= longest) { shown = text; next = null; late = now; }
+      return shown;
+    };
+  };
+
+  /**
+   * Leads to one object in three steps: 'far' (follow the arrow), 'near' (its circle is on the screen: bring it to the
+   * middle) and 'there'. Each step is a little easier to stay in than to enter, so it never flickers at the edge.
+   */
+  SG.Guide = class {
+    constructor() { this.stage = 'far'; this.way = 0; this.words = SG.steady(); }
+    /** `room` is how far inside the free part of the screen the object is, in pixels; `reach` is what counts as the middle, in degrees. */
+    step(view, to, { room = null, reach = 3.5 } = {}, now = 0) {
+      const g = SG.guide(view, to, this.way), was = this.stage;
+      if (Math.abs(g.side) < 150 || !this.way) this.way = Math.sign(g.side) || 1;
+      if (g.sep < reach * (was === 'there' ? 2 : 1)) this.stage = 'there';
+      else if (was === 'far' ? room !== null && room > 30 && g.sep < 20 : room !== null && room > 0 && g.sep < 27) this.stage = 'near';
+      else this.stage = 'far';
+      if (this.stage !== 'far') this.words = SG.steady();
+      return { ...g, stage: this.stage, changed: this.stage !== was, say: this.stage === 'far' ? this.words(g.say, now) : '' };
+    }
   };
 
   /** Listens to the sensors and reports a steady view many times a second. */

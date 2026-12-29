@@ -782,7 +782,7 @@
       return;
     }
     stop();
-    Object.assign(P, { on: true, problem: null, lining: false, note: null, known: false, source: null, accuracy: null });
+    Object.assign(P, { on: true, problem: null, lining: false, note: null, known: false, source: null, accuracy: null, guide: null, step: null, facing: SG.steady() });
     P.fov = map.view.fov;
     map.view.fov = clamp(map.view.fov, 45, 75);
     aimLayout();
@@ -812,23 +812,38 @@
         const v = SG.visibility(t, night(), loc);
         return `${t.name} is below the horizon right now.${v && v.best.getTime() > S.t ? ` Try again around ${hm(v.best)}.` : ''}`;
       }
-      const g = SG.guide(map.view, p);
-      map.aim = { guide: g, vector: SG.vectorOf(t, now(), loc) };
-      return g.sep < 5 ? `There it is: ${t.name} is right behind your phone.` : `${t.name}: ${g.say.toLowerCase()}.`;
+      const what = t.kind === 'constellation' ? t.name : 'the circle';
+      return { far: `${t.name}: ${SG.whereToLook(p)}.`, near: `Bring ${what} into the middle of the screen.`, there: `${t.name}: right behind your phone. Not there in the real sky? Tap Line up.` }[P.step?.stage || 'far'];
     }
     if (sunUp()) return 'The Sun is up. Never look at it, and never point the telescope near it.';
     if (P.accuracy > 25) return 'The compass is unsure. Swing the phone in a figure of eight, or tap Line up.';
     if (loc.guessed) return `I am guessing you are near ${loc.name}. Share your location for a better match.`;
     return 'Hold the phone up to the sky. Tap a name to find out more.';
   }
+  /** Moves the guide on to the current direction and gives its big instruction, or nothing when there is nothing to lead to. */
+  function guideTo(t) {
+    map.aim = P.lining ? { lining: true } : null;
+    P.step = null;
+    if (!t || P.lining || !P.known) { P.guide = null; return ''; }
+    const p = whereNow(t);
+    if (p.alt < 0 || t.kind === 'sun' || nearSun(t)) { P.guide = null; return ''; }
+    if (P.guide?.id !== t.id) P.guide = { id: t.id, to: new SG.Guide() };
+    const vector = SG.vectorOf(t, now(), loc), big = t.kind === 'constellation';
+    const s = (P.step = P.guide.to.step(map.view, p, { room: map.room(vector), reach: clamp(26 / (map.scale * SG.DEG), 0.4, 3.5) * (big ? 2 : 1) }, performance.now()));
+    map.aim = { to: p, vector, stage: s.stage, way: P.guide.to.way, big };
+    if (s.changed) {
+      map.invalidate();
+      if (s.stage === 'there') { navigator.vibrate?.(40); say(`There it is: ${t.name}.`); }
+    }
+    return { far: s.say || 'Follow the arrow', near: 'Nearly there', there: 'There it is!' }[s.stage];
+  }
   function updateAim() {
     const t = S.sel, put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
     if (P.problem) { put('aimDir', P.problem[0]); put('aimText', P.problem[1]); $('aimPick').hidden = $('aimMore').hidden = true; return; }
     if (P.source === 'tilt' && !P.known && !P.lining) startLining();
-    map.aim = null;
+    const lead = guideTo(t);
     put('aimText', aimWords(t));
-    if (P.lining) map.aim = { lining: true };
-    put('aimDir', P.lining ? 'Line up the map' : !P.known ? 'Finding north…' : map.view.alt < -4 ? 'Pointing at the ground' : (({ az, alt }) => { const w = SG.whereToLook({ az, alt: Math.max(0, alt) }).replace(' from the horizon', ''); return w[0].toUpperCase() + w.slice(1); })(map.view));
+    put('aimDir', P.lining ? 'Line up the map' : !P.known ? 'Finding north…' : lead || P.facing(map.view.alt < -4 ? 'Pointing at the ground' : (({ az, alt }) => { const w = SG.whereToLook({ az, alt: Math.max(0, alt) }).replace(' from the horizon', ''); return w[0].toUpperCase() + w.slice(1); })(map.view), performance.now()));
     put('aimLine', P.lining ? 'Cancel' : 'Line up');
     $('aimPick').hidden = !P.lining; $('aimMore').hidden = P.lining || !t;
     map.inset = $('aim').offsetWidth < map.w * 0.5 ? 0 : map.h - $('aim').offsetTop + 8; // in landscape the card stands to the side

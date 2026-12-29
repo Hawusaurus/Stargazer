@@ -84,7 +84,7 @@
     constructor(canvas, { onPick, onMove }) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
       this.view = { az: 180, alt: 32, fov: 100, roll: 0 };
-      this.following = false; this.aim = null; this.inset = 0;
+      this.following = false; this.aim = null; this.inset = 0; this.ring = 17;
       this.opts = { lines: true, names: true, sky: 6, deep: false };
       this.onPick = onPick; this.onMove = onMove || (() => {});
       this.state = null; this.hits = []; this.dirty = false; this.anim = null;
@@ -198,6 +198,12 @@
       });
     }
 
+    /** How far a direction is inside the free part of the screen, in pixels; negative outside it, null behind you. */
+    room(v) {
+      const p = this.project?.(v);
+      return p ? Math.min(p[0], this.w - p[0], p[1], this.h - (this.inset || 0) - p[1]) : null;
+    }
+
     pick(x, y) {
       let best = null;
       for (const h of this.hits) {
@@ -225,6 +231,7 @@
         const q = (2 * S) / k;
         return [cx + dot(v, R) * q, cy - dot(v, U) * q, k];
       };
+      this.project = project;
       const on = (p, m = 20) => p && p[0] > -m && p[0] < w + m && p[1] > -m && p[1] < h + m;
       const sunAlt = SG.altAz(bodies.Sun.v, frame).alt;
 
@@ -326,15 +333,19 @@
       // Labels avoid each other; the important ones go first.
       const boxes = [], named = [];
       const free = (b) => !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+      const before = this.following ? this.placed : null;
+      this.placed = new Map();
       const label = (text, x, y, { size = 13, color = '#dfe8f7', weight = 400, center = false, gap = 9, force = false, spacing = '0px' } = {}) => {
         ctx.font = `${weight} ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`;
         ctx.letterSpacing = spacing;
         const tw = ctx.measureText(text).width;
         const spots = center ? [[x - tw / 2, y]] : [[x + gap, y + size * 0.35], [x - gap - tw, y + size * 0.35], [x - tw / 2, y + gap + size], [x - tw / 2, y - gap]];
-        for (const [lx, ly] of spots) {
-          const b = [lx - 3, ly - size, lx + tw + 3, ly + 4];
-          if (!force && (!free(b) || b[0] < 0 || b[2] > w)) continue;
-          boxes.push(b);
+        // While the phone holds the map, names keep their place, and new ones need clear room, so a shaky hand does not make them flicker.
+        const old = before?.get(text), pad = before && old === undefined ? 7 : 0;
+        for (const n of old ? [old, ...spots.keys()] : spots.keys()) {
+          const [lx, ly] = spots[n] || spots[0], b = [lx - 3, ly - size, lx + tw + 3, ly + 4];
+          if (!force && (!free(pad ? [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad] : b) || b[0] < pad || b[2] > w - pad)) continue;
+          boxes.push(b); this.placed.set(text, n);
           ctx.lineWidth = 3; ctx.strokeStyle = css(mixCol(zen, [4, 8, 18], 0.4), 0.75); ctx.lineJoin = 'round';
           ctx.strokeText(text, lx, ly);
           ctx.fillStyle = color; ctx.fillText(text, lx, ly);
@@ -512,17 +523,30 @@
     drawAim(ctx, project) {
       const { w, h, aim } = this, cx = w / 2, cy = h / 2, wide = aim?.lining;
       ctx.lineCap = 'round'; ctx.lineWidth = wide ? 3 : 1.5; ctx.strokeStyle = wide ? '#ffcf7a' : 'rgba(223,232,247,.6)';
+      if (aim?.stage === 'there') { if (!aim.big) return; ctx.strokeStyle = '#7ff0c0'; ctx.lineWidth = 4; } // the green circle says it all; a constellation has none
       const r = wide ? 26 : 13;
       for (let i = 0; i < 4; i++) { const c = Math.cos(i * Math.PI / 2), s = Math.sin(i * Math.PI / 2); ctx.beginPath(); ctx.moveTo(cx + c * r, cy + s * r); ctx.lineTo(cx + c * (r + 9), cy + s * (r + 9)); ctx.stroke(); }
-      if (!aim?.guide || wide) return;
-      // The arrow circles the middle, where the eye already is, and goes away once the target is close to it.
-      const { dx, dy } = aim.guide, reach = clamp(Math.min(w / 2 - 78, h / 2 - (this.inset || 8) - 34), 44, 110);
-      const p = aim.vector && project(aim.vector);
-      if (p && Math.hypot(p[0] - cx, p[1] - cy) < reach + 30) return;
+      if (!aim?.to || wide) return;
+      const p = project(aim.vector), away = p ? Math.hypot(p[0] - cx, p[1] - cy) : Infinity;
       ctx.save();
-      ctx.translate(cx + dx * reach, cy + dy * reach); ctx.rotate(Math.atan2(dy, dx));
-      ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-10, -20); ctx.lineTo(-3, 0); ctx.lineTo(-10, 20); ctx.closePath();
-      ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,14,26,.85)'; ctx.stroke(); ctx.fillStyle = '#ffcf7a'; ctx.fill();
+      if (aim.stage === 'near' && p) {
+        // Its circle is on the screen: a line from the middle leads right up to it, and fades as the two meet.
+        const from = 25, to = away - this.ring - 6;
+        if (to > from) {
+          ctx.globalAlpha = clamp((to - from) / 24, 0, 1);
+          ctx.translate(cx, cy); ctx.rotate(Math.atan2(p[1] - cy, p[0] - cx));
+          for (const [width, colour] of [[7, 'rgba(8,14,26,.75)'], [3, '#ffcf7a']]) {
+            ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.lineJoin = 'round';
+            ctx.beginPath(); ctx.moveTo(from, 0); ctx.lineTo(to, 0); ctx.moveTo(to - 11, -10); ctx.lineTo(to, 0); ctx.lineTo(to - 11, 10); ctx.stroke();
+          }
+        }
+      } else if (aim.stage === 'far') {
+        // Further off, an arrow circles the middle, where the eye already is.
+        const { dx, dy } = SG.guide(this.view, aim.to, aim.way), reach = clamp(Math.min(w / 2 - 78, h / 2 - (this.inset || 8) - 34), 44, 110);
+        ctx.translate(cx + dx * reach, cy + dy * reach); ctx.rotate(Math.atan2(dy, dx));
+        ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-10, -20); ctx.lineTo(-3, 0); ctx.lineTo(-10, 20); ctx.closePath();
+        ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,14,26,.85)'; ctx.stroke(); ctx.fillStyle = '#ffcf7a'; ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -533,7 +557,10 @@
       const p = project(v);
       if (!p) return;
       const r = clamp(((t.size || 0) / 120) * DEG * S + 8, 17, 90);
-      ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      this.ring = r;
+      const there = this.following && this.aim?.stage === 'there';
+      ctx.strokeStyle = there ? '#7ff0c0' : '#ffcf7a'; ctx.lineWidth = there ? 4 : 2; ctx.lineCap = 'round';
+      if (there) { ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.stroke(); return; }
       for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(p[0], p[1], r, i * Math.PI / 2 + 0.35, (i + 1) * Math.PI / 2 - 0.35); ctx.stroke(); }
     }
   };
