@@ -41,6 +41,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .status { position: absolute; left: 12px; top: 12px; max-width: min(420px, calc(100% - 84px)); padding: 10px 14px; background: #0f1a2ce6; border: 1px solid var(--line); border-radius: var(--r); }
 .status b { color: var(--lamp); } .status button { color: var(--lamp); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
 
+/* ---- pointing the phone ---- */
+.aimbtn { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 11px; border-radius: var(--r); background: #0f1a2ce6; border: 1px solid var(--lamp); font-weight: 700; } .aimbtn svg { color: var(--lamp); } .aimbtn:hover { background: var(--raise2); }
+.aim { position: absolute; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 12px 14px; background: #0f1a2cf0; border: 1px solid var(--line); border-radius: 14px; } .aim > b { display: block; font-size: 20px; line-height: 1.25; color: var(--lamp); } .aim p { min-height: 2.9em; margin-top: 2px; } .aim .chips { margin: 8px 0 0; }
+.aim .acts { display: flex; gap: 8px; margin-top: 10px; } .aim .btn { flex: 1; min-height: 44px; padding: 0 8px; }
+.aiming .look, .aiming .status, .aiming .aimbtn, .aiming:not(.full) .zoom, .aiming:not(.full) .deepbtn { display: none; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* ---- the time bar ---- */
 .time { grid-area: time; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 14px max(12px, env(safe-area-inset-bottom)); min-width: 0; }
 .time .row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -149,6 +156,15 @@ fieldset { border: 0; padding: 0; margin-top: 16px; } legend { padding: 0; margi
   .strip, .strip input::-webkit-slider-runnable-track, .strip input::-webkit-slider-thumb { height: 58px; } .strip input::-moz-range-thumb, .strip input::-moz-range-track { height: 58px; }
   .clock { font-size: 24px; min-width: 66px; } .play { min-width: 44px; padding: 0 12px; } .play span { display: none; } .seg { flex: 1; } .seg button { flex: 1; min-height: 34px; }
   .look { right: 8px; bottom: 8px; } .zoom { right: 8px; top: 8px; } .deepbtn { right: 8px; top: 102px; } .tabs { padding: 0 4px; } .tabs button { padding: 0 3px; font-size: 15px; } .status { left: 8px; top: 8px; padding: 8px 12px; font-size: 15px; }
-  .tall .look, .tall .zoom, .tall .deepbtn, .tall .status { display: none; }
+  .tall .look, .tall .zoom, .tall .deepbtn, .tall .status, .tall .aimbtn { display: none; }
+  .aimbtn { left: 8px; top: 8px; } .aim { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
+  #app.aiming.full { grid-template: "top" auto "sky" minmax(0, 1fr) / minmax(0, 1fr); } .aiming.full .panel, .aiming.full .time { display: none; } .aiming.full .zoom { display: flex; } .aiming.full .deepbtn { display: grid; }
 }
+/* A phone held sideways: list beside the map, like on a big screen. */
+@media (max-height: 520px) and (max-width: 860px) and (orientation: landscape) {
+  #app, #app.tall, #app.low { grid-template: "top top" auto "panel sky" minmax(0, 1fr) "panel time" auto / minmax(260px, 38%) minmax(0, 1fr); }
+  .top { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; } .panel { border-top: 0; border-right: 1px solid var(--line); } .sheet { display: none; } .tabs { top: 0; overflow-x: auto; scrollbar-width: none; } .read { top: 49px; }
+  .time { padding: 6px 10px; } .time .row { flex-wrap: nowrap; margin-bottom: 4px; } .time .seg { display: none; } .strip, .strip input::-webkit-slider-runnable-track, .strip input::-webkit-slider-thumb { height: 44px; } .strip input::-moz-range-thumb, .strip input::-moz-range-track { height: 44px; }
+}
+@media (max-height: 520px) and (max-width: 950px) { .aim { left: max(8px, env(safe-area-inset-left)); right: auto; width: 290px; max-height: calc(100% - 16px); overflow-y: auto; margin: 0; } .aim p { min-height: 0; } .aiming.full .top { display: none; } }
 @media (max-width: 420px) { .date button { width: 34px; } .grid { grid-template-columns: 96px repeat(12, minmax(0, 1fr)); } }

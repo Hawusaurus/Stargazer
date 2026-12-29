@@ -45,6 +45,14 @@
   <main class="sky">
     <canvas id="map" tabindex="0" role="img" aria-label="Map of the night sky. Drag or use the arrow keys to look around, plus and minus to zoom."></canvas>
     <div id="status" class="status" aria-live="polite" hidden></div>
+    <button type="button" id="aimBtn" class="aimbtn" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="6.500" width="7.500" height="12" rx="1.600" transform="rotate(-14 7 12)"/><path d="M14.500 1.500l.8 2.200 2.200.8-2.200.8-.8 2.200-.8-2.200-2.200-.8 2.200-.8z"/></svg><span>Point at the sky</span></button>
+    <div id="aim" class="aim" hidden>
+      <b id="aimDir"></b>
+      <p id="aimText"></p>
+      <div id="aimPick" class="chips" role="group" aria-label="What are you pointing at?" hidden></div>
+      <div class="acts"><button type="button" class="btn" id="aimLine">Line up</button><button type="button" class="btn" id="aimMore">Read more</button><button type="button" class="btn main" id="aimStop">Stop</button></div>
+    </div>
+    <p id="aimSay" class="unseen" role="status"></p>
     <div class="look" role="group" aria-label="Look towards">
       <button type="button" data-az="0">N</button><button type="button" data-az="90">E</button><button type="button" data-az="180">S</button><button type="button" data-az="270">W</button>
       <button type="button" id="wholeBtn">Whole sky</button>
@@ -110,6 +118,7 @@
 <script src="js/vendor/astronomy.browser.min.js"></script>
 <script src="js/data/sky-data.js"></script>
 <script src="js/data/towns.js"></script>
+<script src="js/data/north.js"></script>
 <script src="js/astro.js"></script>
 <script src="js/places.js"></script>
 <script src="js/catalog.js"></script>
@@ -118,6 +127,7 @@
 <script src="js/eyepiece.js"></script>
 <script src="js/deepview.js"></script>
 <script src="js/photo.js"></script>
+<script src="js/aim.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
