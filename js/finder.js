@@ -167,22 +167,33 @@
     }
     g.globalAlpha = 1;
 
-    const ring = (v, r, col, dash) => { const [x, y] = at(v); g.setLineDash(dash ? [7 * dpr, 6 * dpr] : []); g.strokeStyle = col; g.lineWidth = 2.2 * dpr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.setLineDash([]); return [x, y]; };
-    const LAMP = '#ffcf7a', MINT = '#a0e2d6', GOAL = '#ff9d5c', taken = [];
-    /** A name beside a point, on whichever side there is room. */
-    const label = (v, text, gap, col = '#eef3fb') => {
+    const ring = (v, r, col, dash) => { const [x, y] = at(v); g.setLineDash(dash ? [7 * dpr, 6 * dpr] : []); g.strokeStyle = col; g.lineWidth = 2.2 * dpr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.setLineDash([]); keep(x, y, r); return [x, y]; };
+    const LAMP = '#ffcf7a', MINT = '#a0e2d6', GOAL = '#ff9d5c', taken = [], circles = [];
+    /** Remembers a ring, so that no name is written over it. In a big one there is room, so only its line counts. */
+    const keep = (x, y, r) => { if (r > 40 * dpr) circles.push([x, y, r]); else taken.push([x - r - 3 * dpr, y - r - 3 * dpr, x + r + 3 * dpr, y + r + 3 * dpr, 5]); };
+    /** A name beside a point, on whichever side there is room. One that is only nice to have stays away when there is none. */
+    const label = (v, text, gap, col = '#eef3fb', nice) => {
       if (!text) return;
       g.font = `700 ${14 * dpr}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.textBaseline = 'middle'; g.lineJoin = 'round';
-      const [x, y] = at(v), w = g.measureText(text).width, h = 9 * dpr;
-      const spots = [[x + gap, y], [x - gap - w, y], [x - w / 2, y + gap + h], [x - w / 2, y - gap - h], [x + gap * 0.6, y + gap + h], [x - gap * 0.6 - w, y + gap + h], [x + gap * 0.6, y - gap - h], [x - gap * 0.6 - w, y - gap - h]].map(([a, b]) => ({ a, b, bad: [[a, b], [a + w, b]].some(([q, z]) => Math.hypot(q - c, z - c) > rad * 0.97) * 40 + taken.filter((o) => a < o[2] && a + w > o[0] && b - h < o[3] && b + h > o[1]).length * 2 }));
-      const q = spots.reduce((m, o) => (o.bad < m.bad ? o : m));
-      taken.push([q.a, q.b - h, q.a + w, q.b + h]);
+      const [x, y] = at(v), w = g.measureText(text).width, h = 9 * dpr, down = gap + h, spots = [[x + gap, y], [x - gap - w, y], [x - w / 2, y + down], [x - w / 2, y - down], [x + gap * 0.6, y + down], [x - gap * 0.6 - w, y + down], [x + gap * 0.6, y - down], [x - gap * 0.6 - w, y - down]];
+      for (const dy of [down, -down, down + 13 * dpr, -down - 13 * dpr, down + 26 * dpr, -down - 26 * dpr, down + 40 * dpr, -down - 40 * dpr]) { // the same again, slid along until it fits into the round picture
+        const half = Math.sqrt(Math.max(0, (rad * 0.96) ** 2 - (Math.abs(y + dy - c) + h * 0.7) ** 2)), lo = c - half, hi = c + half - w;
+        if (hi >= lo) for (const a of [x - w / 2, x + gap * 0.6, x - gap * 0.6 - w]) spots.push([clamp(a, lo, hi), y + dy]);
+      }
+      const cost = ([a, b], i) => {
+        const far = Math.max(...[a, a + w].map((q) => Math.hypot(q - c, Math.abs(b - c) + h * 0.7))), hit = taken.reduce((n, o) => n + (a < o[2] && a + w > o[0] && b - h < o[3] && b + h > o[1] ? o[4] || 2 : 0), 0);
+        const line = circles.filter(([p, q, r]) => Math.hypot(clamp(p, a, a + w) - p, clamp(q, b - h, b + h) - q) < r && Math.max(...[a, a + w].map((m) => Math.hypot(m - p, Math.abs(b - q) + h))) > r).length;
+        return (far > rad * 0.98 ? 40 : 0) + hit + line * 0.8 + i * 0.02;
+      };
+      const q = spots.map((o, i) => ({ a: o[0], b: o[1], bad: cost(o, i) })).reduce((m, o) => (o.bad < m.bad ? o : m));
+      if (nice && q.bad >= 2) return;
+      taken.push([q.a, q.b - h, q.a + w, q.b + h, 5]);
       g.lineWidth = 4 * dpr; g.strokeStyle = 'rgba(4,8,18,.9)'; g.strokeText(text, q.a, q.b); g.fillStyle = col; g.fillText(text, q.a, q.b);
     };
     const mark = (v) => { // the object: four short strokes around the exact place
       const [x, y] = at(v), q = 8 * dpr; g.strokeStyle = GOAL; g.lineWidth = 2.6 * dpr; g.lineCap = 'round';
       for (let i = 0; i < 4; i++) { const a = (i * TAU) / 4; g.beginPath(); g.moveTo(x + Math.cos(a) * q * 0.8, y + Math.sin(a) * q * 0.8); g.lineTo(x + Math.cos(a) * q * 1.7, y + Math.sin(a) * q * 1.7); g.stroke(); }
-      taken.push([x - 14 * dpr, y - 14 * dpr, x + 14 * dpr, y + 14 * dpr]);
+      taken.push([x - 14 * dpr, y - 14 * dpr, x + 14 * dpr, y + 14 * dpr, 5]);
     };
     /** A line from one place to the next that stops short of both. */
     const arrow = (a, b, ra, rb, col, head) => {
@@ -201,8 +212,9 @@
       if (way.length > 1) mark(way[way.length - 1].v);
       if (!s.a) label(s.v, s.name || 'Start here', R + 6 * dpr, LAMP);
       const seen = s.a ? [] : SG.namedStars.filter((n) => n.proper && n.mag < 2.3 && n.i !== s.i && angle(n.vec, mid) < wide * 0.92).slice(0, 4);
-      for (const n of seen) label(n.vec, n.name, 9 * dpr, '#aebdd6');
+      for (const n of seen) { const [x, y] = at(n.vec); keep(x, y, 5 * dpr); }
       if (way.length > 1 && angle(way[way.length - 1].v, s.v) > wide * 0.12) label(way[way.length - 1].v, t.name, 17 * dpr, GOAL);
+      for (const n of seen) label(n.vec, n.name, 9 * dpr, '#aebdd6', true);
     } else {
       const a = way[k - 1], view = F.view ? deg(F.view / 2) : 0;
       if (view) { // everything outside the two round views is dimmed, like it is out of sight
