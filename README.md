@@ -61,4 +61,10 @@ Then open http://localhost:8123.
 - `npm install` and `npm run build:data` rebuild the star and town data.
 - When you add a file to the page, add it to the list in `sw.js` too. A test reminds you.
 
-The light pollution value and the camera settings are estimates, meant as a good starting point. Data and software used are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+The light pollution value and the camera settings are estimates, meant as a good starting point.
+
+## Licence
+
+Made by [Hawusaurus](https://github.com/Hawusaurus). Free to use, change and share under the [MIT licence](LICENSE), as long as that name and the licence text stay with it.
+
+The star data, town list, fonts and software by others keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
