@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "Interactive night sky map for a small family telescope",
+  "author": "Hawusaurus (https://github.com/Hawusaurus)",
+  "license": "MIT",
   "scripts": {
     "start": "npx --yes http-server -c-1 -p 8123 .",
     "build:data": "node tools/build-data.mjs",
