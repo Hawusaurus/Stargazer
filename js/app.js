@@ -29,6 +29,9 @@
   const extra = { sun: { id: 'sun', name: 'The Sun', kind: 'sun', body: 'Sun' } };
   for (const s of SG.namedStars) extra[s.id] = s;
   for (const c of SG.CONS) extra[`con-${c.id}`] = { id: `con-${c.id}`, name: c.name, alt: c.nick !== c.name ? c.nick : '', kind: 'constellation', con: c.id, vec: c.v, plain: true };
+  // It runs across the whole sky, so its place is wherever it stands highest at the time shown.
+  extra['milky-way'] = { id: 'milky-way', name: 'The Milky Way', label: 'Our own galaxy, seen from the inside', tag: 'The pale band across the sky', kind: 'milkyway', get vec() { return SG.bandTop(now(), loc); } };
+  const wide = (t) => t.kind === 'constellation' || t.kind === 'milkyway'; // too big to be one spot in the sky
   const lookup = (id) => SG.byId[id] || extra[id];
   /** A text about an object, in the version for this side of the Equator. */
   const words = (t, k) => (loc.lat < 0 && t.south?.[k]) || t[k];
@@ -107,7 +110,7 @@
   });
 
   function drawStrip() {
-    const t = S.sel && S.sel.kind !== 'sun' ? S.sel : null;
+    const t = S.sel && S.sel.kind !== 'sun' && S.sel.kind !== 'milkyway' ? S.sel : null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), W = strip.clientWidth, H = strip.clientHeight;
     if (!W) return;
     const { count } = stripRange();
@@ -258,7 +261,7 @@
     if (!S.sel) S.listScroll = $('panel').scrollTop;
     const fresh = S.sel !== t;
     S.sel = t;
-    if (jump && t.kind !== 'sun') {
+    if (jump && t.kind !== 'sun' && t.kind !== 'milkyway') {
       const v = SG.visibility(t, night(), loc);
       if (v) { stop(); S.t = v.best.getTime(); S.live = false; }
     }
@@ -267,7 +270,7 @@
     if (fresh) $('panel').scrollTop = 0;
     draw();
     const p = whereNow(t);
-    if (fly && p.alt > -2) map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88), fov: t.kind === 'constellation' ? 70 : clamp(map.view.fov, 35, 60) });
+    if (fly && p.alt > -2) map.goTo({ az: p.az, alt: clamp(p.alt, 12, 88), fov: t.kind === 'milkyway' ? 95 : t.kind === 'constellation' ? 70 : clamp(map.view.fov, 35, 60) });
   }
   /** Back to the list, just as it was left. */
   function goBack() {
@@ -302,6 +305,24 @@
     return parts;
   }
   const seeWell = (m) => (m.late ? 'only late at night or before dawn' : ['not up in the dark evening', 'low in the evening', 'good in the evening', 'high in the evening'][m.level]);
+  function bandParts() {
+    const south = loc.lat < 0, title = (x) => el('h3', {}, x), say = (x) => el('p', {}, x);
+    return [
+      title('What you are looking at'), say('Our own galaxy, from the inside. It is a flat disc of more than a hundred billion stars, and the Sun is one of them. Look along the disc and countless distant stars blur into a pale band. Look out of it and there are far fewer.'),
+      title('What you will see'), say('A soft grey glow, much fainter than on this map. You need a place away from town, no Moon, and about twenty minutes for your eyes to get used to the dark.'),
+      title('In your telescope'), say('Start with your lowest magnification and move slowly along the band. The glow turns into hundreds of tiny stars. Galileo was amazed by the same view more than 400 years ago.'),
+      el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: () => { S.subject = 'milky'; select(null); openTab('photo'); } } }, 'Photograph it with your phone'),
+      title('When to look'), say(south ? 'From about April to September the brightest part, towards the middle of our galaxy, passes high overhead. Around the end of the year you see the paler half.' : 'The bright part, towards the middle of our galaxy, is up on evenings from about July to September. In winter you look the other way, out of the galaxy, and the band is paler. On spring evenings it lies low along the horizon.'),
+      el('div', { class: 'kid' }, title('For young astronomers'), say('In one second, light could race around the Earth more than seven times. To cross the Milky Way, it needs about 100,000 years.')),
+    ];
+  }
+  function drawBandNow() {
+    const p = whereNow(S.sel), sun = SG.sunAltitude(now(), loc), moon = SG.altAz(SG.vectorOf({ body: 'Moon' }, now(), loc), SG.horizonFrame(now(), loc)).alt, lit = night().moonLit, sky = mapSky();
+    const text = sun > -12 ? 'The sky is still too bright for it.' : sky < 5 ? 'There is too much light where you are to see it. Darker places are worth the trip.' : moon > 0 && lit > 0.35 ? 'The Moon is up and washes most of it out.' : `${SG.bandBright(now(), loc) ? 'The bright part is up.' : 'You are looking at the paler part.'}${sky < 5.8 ? ' From where you are it is very faint.' : ''}`;
+    const where = p.alt < 25 ? 'It lies low along the horizon at this time.' : `It stands highest ${p.alt > 80 ? 'almost straight above you' : `in the ${SG.compass(p.az)}`}.`, id = where + text;
+    if (ui.now.dataset.k === id) return;
+    ui.now.dataset.k = id; ui.now.replaceChildren(el('b', {}, where), ` ${text}`);
+  }
   function buildDetail(t) {
     ui = {};
     const box = $('detail');
@@ -316,6 +337,7 @@
     if (SG.canFind(t)) kids.push((ui.find = el('button', { class: 'btn', type: 'button', style: 'margin-top:12px', on: { click: () => openFinder(t) } }, 'Find it with the telescope')));
     kids.push((ui.saw = el('div', { class: 'saw' })));
     if (t.deep) kids.push(...deepParts(t));
+    if (t.kind === 'milkyway') { box.replaceChildren(...[...kids, ...bandParts()].filter(Boolean)); drawSaw(); return; }
 
     if (t.kind !== 'constellation') {
       ui.canvas = el('canvas', { width: 680, height: 680, role: 'img', 'aria-label': `${t.name} as it looks in the eyepiece` });
@@ -381,6 +403,7 @@
   function updateDetail() {
     const t = S.sel;
     if (t.kind === 'sun' || !ui.now) return;
+    if (t.kind === 'milkyway') return drawBandNow();
     const p = whereNow(t), sun = SG.sunAltitude(now(), loc);
     const v = SG.visibility(t, night(), loc);
     if (ui.find) ui.find.hidden = !finderTime(t);
@@ -413,6 +436,7 @@
     const c = el('canvas', { width: 112, height: 112, 'aria-hidden': 'true' });
     S.thumbs.push(() => {
       if (t.kind === 'constellation') return drawFigure(c, t);
+      if (t.kind === 'milkyway') return drawBand(c);
       if (t.kind === 'hidden') return SG.deepGlyph(c.getContext('2d'), t, 56, 56, 38);
       const v = SG.visibility(t, night(), loc);
       const f = { moon: 36, saturn: 1.7, jupiter: 5, mars: 0.6, venus: 0.9, m45: 110, m44: 80, coathanger: 110, albireo: 2, mizar: 1.2, almach: 0.8, epslyr: 9, corcaroli: 1.2, iotacnc: 2, m57: 3.2, m27: 14, m31: 90 }[t.id] || (t.size ? clamp(t.size * 1.3, 12, 90) : t.kind === 'planet' ? 0.4 : 20);
@@ -424,6 +448,12 @@
     const jobs = S.thumbs; S.thumbs = [];
     const go = () => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 12) jobs.shift()(); if (jobs.length) setTimeout(go, 0); };
     go();
+  }
+  function drawBand(c) {
+    const g = c.getContext('2d'), at = (i, k) => { const x = Math.sin(i * k) * 43758.5; return x - Math.floor(x); };
+    g.beginPath(); g.arc(56, 56, 55, 0, 7); g.clip(); g.fillStyle = '#070d1a'; g.fillRect(0, 0, 112, 112); g.translate(56, 56); g.rotate(-0.8);
+    const glow = g.createLinearGradient(0, -26, 0, 26); glow.addColorStop(0, '#9fb2e000'); glow.addColorStop(0.5, '#b9c6ea88'); glow.addColorStop(1, '#9fb2e000'); g.fillStyle = glow; g.fillRect(-80, -26, 160, 52);
+    g.fillStyle = '#eef3fb'; for (let i = 1; i < 90; i++) { const near = i % 3 ? 0.42 : 1; g.globalAlpha = 0.35 + 0.65 * at(i, 7.1); g.beginPath(); g.arc((at(i, 12.9) - 0.5) * 112, (at(i, 78.2) - 0.5) * 112 * near, 0.7 + at(i, 3.3), 0, 7); g.fill(); }
   }
   function drawFigure(c, t) {
     const g = c.getContext('2d'), cons = [t.con, ...(t.also || [])].map((id) => SG.CONS.find((x) => x.id === id));
@@ -573,9 +603,9 @@
     const show = () => {
       const q = find.value.trim().toLowerCase();
       if (q) {
-        const all = [...SG.TARGETS, ...SG.DEEP.filter((t) => t.spot !== 'yes'), ...SG.namedStars.filter((s) => s.proper && !SG.TARGETS.some((t) => t.name === s.name)), ...SG.CONS.filter((c) => !SG.TARGETS.some((t) => t.con === c.id && t.name.startsWith(c.name))).map((c) => lookup(`con-${c.id}`))];
+        const all = [...SG.TARGETS, ...SG.DEEP.filter((t) => t.spot !== 'yes'), ...SG.namedStars.filter((s) => s.proper && !SG.TARGETS.some((t) => t.name === s.name)), ...SG.CONS.filter((c) => !SG.TARGETS.some((t) => t.con === c.id && t.name.startsWith(c.name))).map((c) => lookup(`con-${c.id}`)), lookup('milky-way')];
         const hits = all.filter((t) => `${t.name} ${t.alt || ''} ${t.label || ''}`.toLowerCase().includes(q)).sort((a, b) => b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)).slice(0, 14);
-        out.replaceChildren(hits.length ? el('ul', { class: 'items' }, ...hits.map((t) => { const v = SG.visibility(t, n, loc); return item(t, words(t, 'tag') || t.alt || SG.KIND_LABEL[t.kind], v ? `Best at ${hm(v.best)}, ${SG.compass(v.az)}` : ''); })) : el('p', { class: 'group muted' }, 'Nothing found with that name.'));
+        out.replaceChildren(hits.length ? el('ul', { class: 'items' }, ...hits.map((t) => { const v = t.kind === 'milkyway' ? null : SG.visibility(t, n, loc); return item(t, words(t, 'tag') || t.alt || SG.KIND_LABEL[t.kind], v ? `Best at ${hm(v.best)}, ${SG.compass(v.az)}` : ''); })) : el('p', { class: 'group muted' }, 'Nothing found with that name.'));
       } else {
         const groups = [['This evening', seen.filter((x) => x.v.evening).slice(0, 16)], ['For night owls and early birds', seen.filter((x) => !x.v.evening).slice(0, 12)]];
         out.replaceChildren(...groups.filter((g) => g[1].length).flatMap(([h, l]) => [el('h3', { class: 'group' }, h), el('ul', { class: 'items' }, ...l.map(({ t, v }) => item(t, words(t, 'tag'), `Best at ${hm(v.best)}, ${SG.compass(v.az)}`)))]), ...(seen.length ? [] : [el('p', { class: 'group muted' }, 'It does not get dark enough on this night. Try the “Year” tab.')]));
@@ -815,9 +845,9 @@
 
   function drawFinder() {
     const box = $('findBody'), t = G.t, ask = (title, text, list) => {
-      box.replaceChildren(el('h3', { tabindex: '-1' }, title), el('p', { class: 'muted' }, text), el('div', { class: 'choices' }, ...list.map(([label, more, go, pic]) => {
+      box.replaceChildren(el('h3', { tabindex: '-1' }, title), el('p', { class: 'muted' }, text), el('div', { class: 'choices' }, ...list.map(([label, more, go, pic, turn]) => {
         const words = [el('b', {}, label), more ? el('span', {}, more) : null];
-        return el('button', { type: 'button', class: pic ? 'pic' : null, on: { click: go } }, ...(pic ? [el('img', { src: `img/${pic}.webp`, alt: '', width: 72, height: 72 }), el('div', {}, ...words)] : words));
+        return el('button', { type: 'button', class: pic ? 'pic' : null, on: { click: go } }, ...(pic ? [el('img', { src: `img/${pic}.webp`, class: turn, alt: '', width: 72, height: 72 }), el('div', {}, ...words)] : words));
       })));
       $('findDlg').scrollTop = 0;
     };
@@ -825,11 +855,11 @@
     const pickFlip = (v) => () => { opts.fflip = v; save(); G.asking = false; drawFinder(); };
     const pickView = (v) => () => { opts.flip = v; opts.flipAsked = true; save(); drawFinder(); };
     if (!opts.finder) return ask('What do you aim your telescope with?', 'I only ask this once. You can change it later under “My telescope”.', [
-      ['A small finder scope', 'A tiny telescope on top, with a cross in it', pick('scope')],
-      ['A red dot', 'A little window with a red dot in it', pick('dot')],
-      ['Nothing extra', 'You look along the tube', pick('none')]]);
+      ['A small finder scope', 'A tiny telescope on top, with a cross in it', pick('scope'), 'finder-scope'],
+      ['A red dot', 'A little window with a red dot in it', pick('dot'), 'finder-dot'],
+      ['Nothing extra', 'You look along the tube', pick('none'), 'finder-none']]);
     if (G.asking) return ask('How does the finder scope show things?', 'Try it on a house or a tree, in daylight and well away from the Sun.', [
-      ['Upside down', 'The most common kind', pickFlip('rot')], ['The right way up', '', pickFlip('none')], ['Mirrored left to right', '', pickFlip('mirror')], ['I do not know yet', 'Then I go for upside down', pickFlip('rot')]]);
+      ['Upside down', 'The most common kind', pickFlip('rot'), 'scope-upright', 'rot'], ['The right way up', '', pickFlip('none'), 'scope-upright'], ['Mirrored left to right', '', pickFlip('mirror'), 'scope-upright', 'mirror'], ['I do not know yet', 'Then I go for upside down', pickFlip('rot')]]);
     // Asked by where the eye goes, which anyone can see. Whoever has set the picture by hand is not asked.
     if (!opts.flipAsked && opts.flip === 'none') return ask('Where do you look into the telescope itself?', 'Then the last picture is the same way round as what you see.', [
       ['From the side, near the top', 'A mirror telescope, like a Dobsonian. It shows things upside down', pickView('rot'), 'scope-side'],
@@ -1040,7 +1070,7 @@
         const v = SG.visibility(t, night(), loc);
         return `${t.name} is below the horizon right now.${v && v.best.getTime() > S.t ? ` Try again around ${hm(v.best)}.` : ''}`;
       }
-      const what = t.kind === 'constellation' ? t.name : 'the circle';
+      const what = wide(t) ? t.name.replace(/^The /, 'the ') : 'the circle';
       return { far: `${t.name}: ${SG.whereToLook(p)}.`, near: `Bring ${what} into the middle of the screen.`, there: `${t.name}: right behind your phone. Not there in the real sky? Tap Line up.` }[P.step?.stage || 'far'];
     }
     // The introduction covers the Sun in general. Here it only matters when the phone is really pointed that way.
@@ -1057,7 +1087,7 @@
     const p = whereNow(t);
     if (p.alt < 0 || t.kind === 'sun' || nearSun(t)) { P.guide = null; return ''; }
     if (P.guide?.id !== t.id) P.guide = { id: t.id, to: new SG.Guide() };
-    const vector = SG.vectorOf(t, now(), loc), big = t.kind === 'constellation';
+    const vector = SG.vectorOf(t, now(), loc), big = wide(t);
     const s = (P.step = P.guide.to.step(map.view, p, { room: map.room(vector), reach: clamp(26 / (map.scale * SG.DEG), 0.4, 3.5) * (big ? 2 : 1) }, performance.now()));
     map.aim = { to: p, vector, stage: s.stage, way: P.guide.to.way, big };
     if (s.changed) {
@@ -1088,7 +1118,7 @@
   }
   function lineUp(id) {
     const t = lookup(id);
-    if (!t || t.kind === 'constellation') return;
+    if (!t || wide(t)) return;
     const p = whereNow(t), rise = p.alt - map.view.alt;
     if (t.kind === 'sun' || nearSun(t)) P.note = 'Not with the Sun, please. Choose something else.';
     else if (p.alt < 0) P.note = `${t.name} is below the horizon, so it must be something else.`;

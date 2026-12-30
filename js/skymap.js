@@ -238,7 +238,7 @@
       // ---- Milky Way ----
       if (dark > 0.3 && opts.sky > 4.6) {
         ctx.globalCompositeOperation = 'lighter';
-        const strength = (opts.sky > 5.5 ? 0.115 : 0.05) * dark;
+        const strength = (opts.sky > 5.5 ? 0.115 : 0.05) * dark * (selected?.kind === 'milkyway' ? 1.5 : 1);
         for (const m of milky) {
           const p = project(m);
           if (!p) continue;
@@ -357,6 +357,9 @@
         hits.push({ x: p[0], y: p[1], r, pri: 3, id: b === 'Sun' ? 'sun' : b.toLowerCase() });
       }
 
+      // ---- the name of the Milky Way: after the planets, but before the many small names along the band ----
+      if (opts.names && dark > 0.35 && opts.sky > 4.6) this.drawBandName(ctx, project, frame, free, boxes, selected?.kind === 'milkyway');
+
       // ---- telescope targets ----
       if (dark > 0.35) {
         for (const t of SG.TARGETS) {
@@ -425,6 +428,47 @@
       for (const c of letters) label(c.t, c.x, c.y, { size: c.size, weight: 700, color: c.t.length === 1 ? '#ffd58c' : '#b9a47a', center: true, force: true });
       if (selected) this.drawSelection(ctx, project, selected, date, loc, frame, S);
       if (this.following) this.drawAim(ctx, project);
+    }
+
+    /** Writes "Milky Way" along the band, where there is room. It stays at its place in the sky as long as it can. */
+    drawBandName(ctx, project, frame, free, boxes, hot) {
+      // The glow wanders a little to both sides of its middle line. The name goes where the glow is.
+      this.glow ||= (() => {
+        const sum = Array.from({ length: 90 }, () => [0, 0]);
+        for (const m of milky) { const [l, b] = SG.bandPlace(m); if (Math.abs(b) < 14) for (let k = -2; k <= 2; k++) { const s = sum[(Math.round(l / 4) + k + 90) % 90]; s[0] += b * m[3]; s[1] += m[3]; } }
+        return sum.map(([b, n]) => (n ? b / n : 0));
+      })();
+      const spot = (l) => SG.bandPoint(l, this.glow[(l / 4) % 90]);
+      const { w, h } = this, text = 'Milky Way';
+      ctx.font = `400 ${w < 620 ? 13 : 15}px "Atkinson Hyperlegible", system-ui, sans-serif`; ctx.letterSpacing = w < 620 ? '3px' : '4px';
+      const half = ctx.measureText(text).width / 2, small = w < 620; // on a phone, buttons cover the edges of the map
+      const edge = small ? [14, 66, w - 62, h - 68] : [24, 24, w - 70, h - 60];
+      // Better not on top of a cluster, a bright star or the name of a constellation.
+      let busy = null;
+      const look = () => [...SG.TARGETS.filter((t) => !t.body && t.kind !== 'constellation').map((t) => (t.vec ||= unit(t.ra * 15, t.dec))), ...SG.namedStars.filter((s) => s.mag < 2).map((s) => s.vec), ...CONS.filter((c) => c.rank === 1).map((c) => c.v)].map((v) => dot(v, frame.z) > 0 && project(v)).filter(Boolean);
+      const at = (l) => {
+        const v = spot(l), p = dot(v, frame.z) > 0.1 && project(v), q = p && project(spot((l + 4) % 360));
+        if (!q || p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) return null;
+        // Both ends have to be clear of the ground too.
+        const reach = (4 * (half + 10)) / Math.max(1, Math.hypot(q[0] - p[0], q[1] - p[1]));
+        if (reach > 60 || [-reach, reach].some((d) => dot(SG.bandPoint(l + d, this.glow[(l / 4) % 90]), frame.z) < 0.1)) return null;
+        let turn = Math.atan2(q[1] - p[1], q[0] - p[0]);
+        if (turn > Math.PI / 2) turn -= Math.PI; else if (turn < -Math.PI / 2) turn += Math.PI; // never upside down
+        const spots = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1].map((k) => [p[0] + k * half * Math.cos(turn), p[1] + k * half * Math.sin(turn)]);
+        const fits = spots.every(([x, y]) => x > edge[0] && x < edge[2] && y > edge[1] && y < edge[3] && free([x - 11, y - 11, x + 11, y + 11]));
+        const over = fits && l !== this.bandAt && (busy ||= look()).filter((b) => spots.some(([x, y]) => Math.hypot(b[0] - x, b[1] - y) < 17)).length;
+        return fits ? { l, p, turn, spots, far: Math.hypot(p[0] - w / 2, p[1] - h * 0.45) + (over || 0) * 70 } : null;
+      };
+      let best = this.bandAt == null ? null : at(this.bandAt);
+      if (!best) for (let l = 0; l < 360; l += 4) { const s = at(l); if (s && (!best || s.far < best.far)) best = s; }
+      this.bandAt = best ? best.l : null;
+      if (best) {
+        ctx.save(); ctx.translate(best.p[0], best.p[1]); ctx.rotate(best.turn);
+        ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(10,18,36,.6)'; ctx.strokeText(text, -half, 5);
+        ctx.fillStyle = hot ? '#ffd58c' : '#c2cbe6'; ctx.fillText(text, -half, 5); ctx.restore();
+        for (const [x, y] of best.spots) { boxes.push([x - 11, y - 11, x + 11, y + 11]); this.hits.push({ x, y, r: 7, pri: 0, id: 'milky-way' }); }
+      }
+      ctx.letterSpacing = '0px';
     }
 
     drawMoon(p, r, bodies, R, U, F, sunAlt) {
@@ -526,7 +570,7 @@
     }
 
     drawSelection(ctx, project, t, date, loc, frame, S) {
-      if (t.kind === 'constellation') return;
+      if (t.kind === 'constellation' || t.kind === 'milkyway') return;
       const v = SG.vectorOf(t, date, loc);
       if (dot(v, frame.z) < 0) return;
       const p = project(v);

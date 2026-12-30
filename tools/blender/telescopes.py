@@ -4,10 +4,6 @@ import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 out = sys.argv[-1]
-def studio(aim, scale):
-    s = fresh(240, 240, 80); w = s.world.node_tree.nodes['Background'].inputs; w[0].default_value = rgb('#9db8e6'); w[1].default_value = .35
-    light('AREA', (-2.2, -3.2, 3.4), 210, '#fff3dd', 2.2, aim); light('AREA', (3.2, 1.6, 2.4), 190, '#7fb0ff', 1.6, aim); light('AREA', (1.5, -3, .2), 40, '#ffffff', 2, aim)
-    camera((aim[0] - .9, aim[1] - 6, aim[2] + 1.3), aim, ortho=scale); return paints()
 p = studio((-.13, 0, .1), 1.98); e, spot, s = dobson((0, 0, 0), (.72, -.12, .8), p); look_here(e, spot, s, p); save(os.path.join(out, 'scope-side.webp'))
 p = studio((-.13, 0, -.13), 1.96); e, spot, s = refractor((0, 0, 0), (.85, -.12, .55), p); look_here(e, spot, s, p, size=.95); save(os.path.join(out, 'scope-bent.webp'))
 p = studio((-.17, 0, -.15), 2.04); e, spot, s = refractor((0, 0, 0), (.85, -.12, .55), p, bent=False); look_here(e, spot, s, p, size=.95); save(os.path.join(out, 'scope-straight.webp'))

@@ -379,7 +379,19 @@
     return out;
   }
 
+  // ---------- the Milky Way ----------
+  const POLE = unit(192.8595, 27.1283), MIDDLE = unit(266.405, -28.9362), QUARTER = cross(POLE, MIDDLE);
+  /** A point on the middle line of the Milky Way, l degrees from the centre of our galaxy, or b degrees beside that line. */
+  const bandPoint = (l, b = 0) => [0, 1, 2].map((i) => Math.cos(b * DEG) * (Math.cos(l * DEG) * MIDDLE[i] + Math.sin(l * DEG) * QUARTER[i]) + Math.sin(b * DEG) * POLE[i]);
+  /** The other way round: [l, b] of a direction in the sky. */
+  const bandPlace = (v) => [wrap360(Math.atan2(dot(v, QUARTER), dot(v, MIDDLE)) / DEG), Math.asin(clamp(dot(v, POLE), -1, 1)) / DEG];
+  /** The point of that line which stands highest in the sky right now. */
+  const bandTop = (date, loc) => { const { z } = horizonFrame(date, loc), k = dot(z, POLE); return norm(z.map((x, i) => x - k * POLE[i])); };
+  /** True while the bright part, towards the middle of our galaxy, stands clear of the haze. */
+  const bandBright = (date, loc) => { const f = horizonFrame(date, loc); return [0, 15, 30, 340].some((l) => altAz(bandPoint(l), f).alt > 18); };
+
   Object.assign(SG, {
+    bandPoint, bandPlace, bandTop, bandBright,
     DEG, HOUR, DAY, clamp, wrap360, dot, cross, norm, unit, localParts, fromLocal, nightKey, addDays,
     horizonFrame, altAz, camera, BODIES, bodyVector, vectorOf, altitudeOf, sunAltitude, compass, whereToLook,
     night, visibility, eveningHeight, yearOutlook, planetDetail, angularRadius, eventJobs, moonPhases, observer,
