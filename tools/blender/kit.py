@@ -80,6 +80,12 @@ def save(path, quality=86):
     s.render.filepath = path; bpy.ops.render.render(write_still=True)
 
 # ---------- telescopes ----------
+def studio(aim, scale):
+    """A small picture without a background, lit from the front left with a cool edge from behind."""
+    s = fresh(240, 240, 80); w = s.world.node_tree.nodes['Background'].inputs; w[0].default_value = rgb('#9db8e6'); w[1].default_value = .35
+    light('AREA', (-2.2, -3.2, 3.4), 210, '#fff3dd', 2.2, aim); light('AREA', (3.2, 1.6, 2.4), 190, '#7fb0ff', 1.6, aim); light('AREA', (1.5, -3, .2), 40, '#ffffff', 2, aim)
+    camera((aim[0] - .9, aim[1] - 6, aim[2] + 1.3), aim, ortho=scale); return paints()
+
 def paints():
     return dict(tube=mat('tube', '#e9edf5', .32), dark=mat('dark', '#1b2740', .45), black=mat('black', '#05070c', .8), wood=mat('wood', '#c08a52', .55), metal=mat('metal', '#aab6cb', .25, .9), glass=mat('glass', '#3f6fa8', .05, .3), lamp=mat('lamp', '#ffb84d', .6, 0, .38), pale=mat('pale', '#6f83a8', .4))
 

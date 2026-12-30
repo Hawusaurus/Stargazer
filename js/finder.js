@@ -22,7 +22,7 @@
   /** Bright enough to aim at directly, without any help. */
   const bare = (t, limit) => (['star', 'double'].includes(t.kind) && t.mag <= Math.min(limit - 1, 3.6)) || ['m45', 'hyades'].includes(t.id) || (['lmc', 'smc'].includes(t.id) && limit > 5);
   /** Things that need no star path at all, or cannot be a target. */
-  SG.canFind = (t) => !['constellation', 'sun', 'moon'].includes(t.kind) && !['mercury', 'venus', 'mars', 'jupiter', 'saturn'].includes(t.id);
+  SG.canFind = (t) => !['constellation', 'milkyway', 'sun', 'moon'].includes(t.kind) && !['mercury', 'venus', 'mars', 'jupiter', 'saturn'].includes(t.id);
 
   /**
    * The easiest way to an object: hops between stars, or a spot between two bright ones.
