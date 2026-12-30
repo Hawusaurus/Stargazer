@@ -60,3 +60,25 @@ test('every step reads well', () => {
     assert.ok(!/undefined|NaN|null|\s\s|\s[.,]|\.\./.test(text.trim()), `${t.id} ${k}: ${text}`); assert.ok(s.title.length < 60, s.title);
   }
 });
+
+test('names in the pictures stay clear of the rings and inside the round edge', () => {
+  const wide = (text, font) => text.length * parseFloat(font.split(' ')[1]) * 0.545; // about as wide as the real letters
+  const before = { Path2D: globalThis.Path2D, document: globalThis.document }, nothing = () => new Proxy({}, { get: () => () => {}, set: () => true });
+  globalThis.Path2D = class { rect() {} }; globalThis.document = { createElement: () => ({ getContext: nothing }) };
+  const bad = []; let pictures = 0, names = 0;
+  try {
+    for (const { t, o, way } of all) for (const css of [303, 358]) way.forEach((_, k) => { // the picture on a normal and on a large phone
+      const dpr = 720 / css, h = 6 * dpr, rings = [], texts = []; let round = null;
+      const g = new Proxy({}, { set: (p, key, v) => { p[key] = v; return true; }, get: (p, key) => key in p ? p[key] : ({
+        measureText: (x) => ({ width: wide(x, p.font) }), beginPath: () => { round = null; }, arc: (x, y, r, a, b) => { round = b - a > 6 ? [x, y, r] : null; },
+        stroke: () => { if (round && round[2] < 40 * dpr) rings.push(round); round = null; }, fillText: (x, a, b) => texts.push([x, a, b, wide(x, p.font)]) })[key] || (() => {}) });
+      SG.drawStep({ width: 720, height: 720, clientWidth: css, getContext: () => g }, t, way, k, o); pictures++; names += texts.length;
+      for (const [x, a, b, w] of texts) {
+        for (const [p, q, r] of rings) if (Math.hypot(Math.max(a, Math.min(p, a + w)) - p, Math.max(b - h, Math.min(q, b + h)) - q) < r) bad.push(`${x} on a ring: ${t.id} ${o.kind} ${o.loc.tz} step ${k + 1}`);
+        if ([a, a + w].some((p) => Math.hypot(p - 360, b - 360) > 358)) bad.push(`${x} cut off: ${t.id} ${o.kind} ${o.loc.tz} step ${k + 1}`);
+      }
+    });
+  } finally { Object.assign(globalThis, before); }
+  assert.ok(pictures > 1500 && names > pictures, `${pictures} pictures, ${names} names`);
+  assert.deepEqual([...new Set(bad)].slice(0, 10), []);
+});
