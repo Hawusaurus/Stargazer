@@ -815,7 +815,10 @@
 
   function drawFinder() {
     const box = $('findBody'), t = G.t, ask = (title, text, list) => {
-      box.replaceChildren(el('h3', { tabindex: '-1' }, title), el('p', { class: 'muted' }, text), el('div', { class: 'choices' }, ...list.map(([label, more, go]) => el('button', { type: 'button', on: { click: go } }, el('b', {}, label), more ? el('span', {}, more) : null))));
+      box.replaceChildren(el('h3', { tabindex: '-1' }, title), el('p', { class: 'muted' }, text), el('div', { class: 'choices' }, ...list.map(([label, more, go, pic]) => {
+        const words = [el('b', {}, label), more ? el('span', {}, more) : null];
+        return el('button', { type: 'button', class: pic ? 'pic' : null, on: { click: go } }, ...(pic ? [el('img', { src: `img/${pic}.webp`, alt: '', width: 72, height: 72 }), el('div', {}, ...words)] : words));
+      })));
       $('findDlg').scrollTop = 0;
     };
     const pick = (v) => () => { opts.finder = v; save(); G.asking = v === 'scope'; G.way = null; drawFinder(); };
@@ -829,10 +832,10 @@
       ['Upside down', 'The most common kind', pickFlip('rot')], ['The right way up', '', pickFlip('none')], ['Mirrored left to right', '', pickFlip('mirror')], ['I do not know yet', 'Then I go for upside down', pickFlip('rot')]]);
     // Asked by where the eye goes, which anyone can see. Whoever has set the picture by hand is not asked.
     if (!opts.flipAsked && opts.flip === 'none') return ask('Where do you look into the telescope itself?', 'Then the last picture is the same way round as what you see.', [
-      ['From the side, near the top', 'A mirror telescope, like a Dobsonian. It shows things upside down', pickView('rot')],
-      ['At the back, through a bent piece', 'It shows things mirrored left to right', pickView('mirror')],
-      ['At the back, straight through', 'It shows things upside down', pickView('rot')],
-      ['I tried it: it is the right way up', 'On a house or a tree, in daylight', pickView('none')]]);
+      ['From the side, near the top', 'A mirror telescope, like a Dobsonian. It shows things upside down', pickView('rot'), 'scope-side'],
+      ['At the back, through a bent piece', 'It shows things mirrored left to right', pickView('mirror'), 'scope-bent'],
+      ['At the back, straight through', 'It shows things upside down', pickView('rot'), 'scope-straight'],
+      ['I tried it: it is the right way up', 'On a house or a tree, in daylight', pickView('none'), 'scope-upright']]);
 
     const o = finderSet();
     G.way ||= SG.findWay(t, o);
