@@ -445,7 +445,7 @@
       const edge = small ? [14, 66, w - 62, h - 68] : [24, 24, w - 70, h - 60];
       // Better not on top of a cluster, a bright star or the name of a constellation.
       let busy = null;
-      const look = () => [...SG.TARGETS.filter((t) => !t.body && t.kind !== 'constellation').map((t) => (t.vec ||= unit(t.ra * 15, t.dec))), ...SG.namedStars.filter((s) => s.mag < 2).map((s) => s.vec), ...CONS.filter((c) => c.rank === 1).map((c) => c.v)].map((v) => dot(v, frame.z) > 0 && project(v)).filter(Boolean);
+      const look = () => [...[...SG.TARGETS, ...(this.opts.deep && SG.DEEP ? SG.DEEP : [])].filter((t) => !t.body && t.kind !== 'constellation').map((t) => (t.vec ||= unit(t.ra * 15, t.dec))), ...SG.namedStars.filter((s) => s.mag < 2).map((s) => s.vec), ...CONS.filter((c) => c.rank === 1).map((c) => c.v)].map((v) => dot(v, frame.z) > 0 && project(v)).filter(Boolean);
       const at = (l) => {
         const v = spot(l), p = dot(v, frame.z) > 0.1 && project(v), q = p && project(spot((l + 4) % 360));
         if (!q || p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) return null;
@@ -456,9 +456,11 @@
         if (turn > Math.PI / 2) turn -= Math.PI; else if (turn < -Math.PI / 2) turn += Math.PI; // never upside down
         const spots = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1].map((k) => [p[0] + k * half * Math.cos(turn), p[1] + k * half * Math.sin(turn)]);
         const fits = spots.every(([x, y]) => x > edge[0] && x < edge[2] && y > edge[1] && y < edge[3] && free([x - 11, y - 11, x + 11, y + 11]));
-        const over = fits && l !== this.bandAt && (busy ||= look()).filter((b) => spots.some(([x, y]) => Math.hypot(b[0] - x, b[1] - y) < 17)).length;
-        return fits ? { l, p, turn, spots, far: Math.hypot(p[0] - w / 2, p[1] - h * 0.45) + (over || 0) * 70 } : null;
+        const over = fits && l !== this.bandAt && (busy ||= look()).filter((b) => spots.some(([x, y]) => Math.hypot(b[0] - x, b[1] - y) < 20)).length;
+        return fits ? { l, p, turn, spots, far: Math.hypot(p[0] - w / 2, p[1] - h * 0.45) + (over || 0) * 110 } : null;
       };
+      // Zoomed out, the letters cover more sky, so what was a clear spot may not be one any more.
+      if (Math.abs(Math.log(this.view.fov / (this.bandFov || 1))) > 0.2) { this.bandAt = null; this.bandFov = this.view.fov; }
       let best = this.bandAt == null ? null : at(this.bandAt);
       if (!best) for (let l = 0; l < 360; l += 4) { const s = at(l); if (s && (!best || s.far < best.far)) best = s; }
       this.bandAt = best ? best.l : null;
