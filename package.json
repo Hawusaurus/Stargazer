@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Interactive night sky map for a small family telescope",
-  "author": "Hawusaurus (https://github.com/Hawusaurus)",
+  "author": "Dr. Evil and someone he likes very much",
   "license": "MIT",
   "scripts": {
     "start": "npx --yes http-server -c-1 -p 8123 .",

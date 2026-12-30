@@ -198,3 +198,4 @@ fieldset { border: 0; padding: 0; margin-top: 16px; } legend { padding: 0; margi
 @media (max-width: 379px) { .time .row { gap: 6px; } .date button { width: 32px; } .clock { font-size: 22px; min-width: 60px; } .wd { display: none; } .long { font-size: 14px; letter-spacing: -.2px; } }
 @media (max-width: 480px) { .long .wd { display: none; } .top { padding-left: 8px; } .top h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 345px) { .time .row { gap: 4px; } .date button { width: 28px; } .time .btn { padding: 0 8px; } .yr { display: none; } }
+.motto { margin: 16px 0 0; text-align: center; font-size: 14px; }

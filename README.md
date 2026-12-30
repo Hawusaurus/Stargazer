@@ -65,6 +65,6 @@ The light pollution value and the camera settings are estimates, meant as a good
 
 ## Licence
 
-Made by [Hawusaurus](https://github.com/Hawusaurus). Free to use, change and share under the [MIT licence](LICENSE), as long as that name and the licence text stay with it.
+Made by [Dr. Evil and someone he likes very much](https://github.com/Hawusaurus). Free to use, change and share under the [MIT licence](LICENSE), as long as the licence text with its copyright line stays with it.
 
 The star data, town list, fonts and software by others keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
